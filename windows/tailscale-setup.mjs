@@ -1,4 +1,4 @@
-// Optional interactive setup. It is never invoked by the HTTP or MCP service.
+// Interactive Tailscale setup. It is never invoked by the HTTP or MCP service.
 import { createInterface } from 'node:readline/promises'
 import { execFileSync,spawn } from 'node:child_process'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -24,7 +24,7 @@ async function restart(){
 }
 async function main(){
   if(!process.stdin.isTTY)throw new Error()
-  console.log('Codex Relay · Tailscale 私网设置\n局域网可独立使用。此处只管理 Relay 的 7449 端口。')
+  console.log('Codex Relay · Tailscale 私网设置\n此处只管理 Relay 的 7449 端口。')
   if(cfg.ts){
     if(await choose('要停用本插件的 Tailscale 入口吗？输入 OFF 确认，直接回车返回。 ')!=='OFF')return
     const status=await routes()

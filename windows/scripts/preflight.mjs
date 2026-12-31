@@ -1,13 +1,11 @@
 import { execFileSync } from 'node:child_process'
-import { fromSubnet } from '../lib/network.mjs'
+import { join } from 'node:path'
 import { verifyCLI } from './setup.mjs'
 
-const [ip, prefix, gateway, codex] = process.argv.slice(2)
+const [codex, tailscale] = process.argv.slice(2)
 if (process.platform !== 'win32' || parseInt(process.versions.node,10) < 22)
   throw new Error('Windows and Node.js 22+ are required.')
-const lan = {ip, prefix:Number(prefix)}
-if (!fromSubnet(ip,lan) || !fromSubnet(gateway,lan))
-  throw new Error('Use a private IPv4 interface with a local gateway and prefix length 16 to 30.')
-execFileSync(process.env.RELAY_OPENSSL || 'openssl',['version'],{windowsHide:true,stdio:'pipe'})
+execFileSync(tailscale,['version'],{windowsHide:true,stdio:'pipe',timeout:8000})
+execFileSync(join(process.env.SystemRoot,'System32','tar.exe'),['--version'],{windowsHide:true,stdio:'pipe',timeout:8000})
 verifyCLI(codex)
-console.log('Windows network, Node.js, OpenSSL and Codex protocol checks passed.')
+console.log('Windows, Node.js, Tailscale and Codex protocol checks passed.')

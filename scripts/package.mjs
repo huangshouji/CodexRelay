@@ -18,6 +18,7 @@ for (const path of files.filter(Boolean)) {
 }
 for (const file of ['LICENSE','.agents/plugins/marketplace.json','plugins/relay/.mcp.json',
   'plugins/relay/.codex-plugin/plugin.json','安装.command','install.mjs',
+  'lib/releases.mjs','lib/update-core.mjs','windows/lib/updates.mjs','windows/lib/upgrade-worker.mjs',
   'windows/README.md','windows/prepare.ps1','windows/start.ps1','windows/server.mjs',
   'windows/.agents/plugins/marketplace.json','windows/plugins/relay/.codex-plugin/plugin.json',
   'windows/plugins/relay/.mcp.json','windows/manager/qrcode.LICENSE.txt']) assert.ok(files.includes(file),file)

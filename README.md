@@ -1,6 +1,6 @@
 # Codex Relay
 
-Windows 用户请查看 [Windows 预览版安装与配对指南](windows/README.md)。以下说明适用于 macOS。
+[Windows 安装与升级指南](windows/README.md) · Windows 和 macOS 均通过 Tailscale 接力，支持查看新版更新内容和一键升级。以下说明适用于 macOS。
 
 [下载最新版](https://github.com/huangshouji/CodexRelay/releases/latest) · [English](README.en.md) · [更新记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md) · [报告安全问题](SECURITY.md)
 
@@ -69,7 +69,7 @@ npm run status
 
 从 v1.5.0 起，Mac 的[配对管理](http://127.0.0.1:17592/)和 Codex 侧栏应用会在主机名旁显示当前版本。打开页面不会自动请求 GitHub。
 
-1. 点击 **检查更新**。Relay 查询 [GitHub 上最新的正式版](https://github.com/huangshouji/CodexRelay/releases/latest)，只接受高于当前版本的稳定版本。检查结果可用于升级 15 分钟。
+1. 点击 **检查更新**。Relay 查询 [GitHub 上最新的正式版](https://github.com/huangshouji/CodexRelay/releases/latest)，只接受高于当前版本的稳定版本。从 v1.7.0 起，发现新版本会同时显示该版本的 GitHub 发布说明。检查结果可用于升级 15 分钟。
 2. 有新版时，确认页面显示的目标版本。若有待确认的配对请求，请先处理，再点击 **一键升级**。页面会显示下载、校验、构建和重启进度。
 3. 服务恢复后页面自动重连。重新打开管理页可使用新界面。若 Codex 仍显示旧界面，请在手头任务结束后重新打开桌面端。
 

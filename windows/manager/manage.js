@@ -96,37 +96,88 @@ function renderRequest(r) {
     el('p','','请核对手机上的数字。仅在两端一致时允许配对。'), buttons)
   return row
 }
-let route='lan', latest, previous
-const handoff=/^#\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(location.hash)?location.hash:''
-for (const name of ['lan','tail']) $(name).onclick=()=>{route=name;if(latest)render(latest)}
-function render(data){
-  latest=data
-  const {sessions,requests,lan,tail}=data
-  if(!previous && (data.mode==='tail'||(!lan && tail)))route='tail'
-  const active=route==='lan'?lan:tail
-  const local=route==='lan'
-  $('tail').setAttribute('aria-pressed',String(!local))
-  $('lan').setAttribute('aria-pressed',String(local))
-  $('network').className=active?'online':'off'
-  $('network').textContent=active?(local?'局域网可用':'Tailscale 可用'):'入口暂停'
-  $('host').textContent=data.name
-  const attempts=lan?.attempts||[]
-  const last=attempts.at(-1)
-  let hint='等待局域网设备连接。'
-  if(last){
-    const stamp=new Date(last.at).toLocaleTimeString('zh-CN',{hour12:false})
-    const messages={tcp:'已收到连接，正在建立 HTTPS。',outside:'来源不在允许的局域网范围内。',tls:'HTTPS 已连接。',tlsError:'HTTPS 握手未完成，请检查手机端的证书提示。',page:'已响应网页请求。',session:'已响应连接检查。',pair:'已收到配对申请。',http:'已响应手机端请求。'}
-    hint=stamp+' · '+(typeof last.code==='number'&&last.code>=400?'请求返回 HTTP '+last.code+'。':messages[last.stage]||'已收到请求。')
+let updateState, updatePending = false, reconnectUntil = 0, hasRequests = false
+const updateSteps = {
+  checking:'正在检查 GitHub 正式版…', downloading:'正在下载更新…',
+  verifying:'正在核对安装包…', building:'正在准备 Windows 程序…',
+  installing:'正在安装新版插件…', restarting:'正在重启 Relay…', rollback:'正在恢复原版本…'
+}
+function showNotes(value) {
+  const visible = value.phase === 'available'
+  $('release-notes').hidden = !visible
+  const body = $('release-body')
+  const text = visible ? (value.notes || '此版本未提供更新说明。') : ''
+  if (body.textContent !== text) {
+    body.textContent = text
+    body.scrollTop = 0
   }
-  const scope=lan?.routed?'手机入口允许 192.168.*.* 访问。':'手机入口仅允许当前子网访问。'
-  $('health').textContent=local?(data.mode==='tail'?'已切换至 Tailscale 私网。':scope+hint):data.note
-  $('connect').hidden=$('detail').hidden=!active
-  $('certificate').hidden=!local
-  $('scan').textContent=local?'连接可访问本机的 Wi-Fi，扫码并核对证书。':'打开 iPhone 上的 Tailscale，扫码连接。'
+}
+function showUpdate(value) {
+  if (!value || updatePending) return
+  updateState = value
+  showNotes(value)
+  const {current,latest,target,phase,busy,message,checkedAt} = value
+  const available = phase === 'available'
+  const panel = $('update-panel')
+  $('version').textContent = 'Windows · v' + current
+  $('check-update').disabled = !!busy
+  $('check-update').textContent = phase === 'checking' ? '检查中…' : '检查更新'
+  $('install-update').hidden = !available
+  $('install-update').disabled = hasRequests || !available
+  let title = updateSteps[phase] || message || ''
+  let note = ''
+  if (available) {
+    title = '发现新版本 v' + latest
+    note = hasRequests ? '请先处理待确认的配对请求。' : '升级会短暂重启 Relay，保留已配对设备和 Tailscale 配置。'
+  } else if (phase === 'current') {
+    title = latest === current ? '已是最新版本' : '本机版本高于 GitHub 正式版'
+    note = 'GitHub 正式版 v' + latest + ' · ' + date(checkedAt) + ' 检查'
+  } else if (phase === 'succeeded') {
+    title = '已升级至 v' + current
+    note = '设备无需重新配对。重新打开管理页即可加载新版界面。'
+  } else if (busy && target) {
+    note = '目标版本 v' + target + ' · 完成后会自动重新连接。'
+  }
+  reconnectUntil = busy && target ? Date.now()+90000 : 0
+  panel.hidden = !title
+  panel.dataset.phase = phase
+  panel.dataset.busy = String(!!busy)
+  if ($('update-title').textContent !== title) $('update-title').textContent = title
+  if ($('update-note').textContent !== note) $('update-note').textContent = note
+}
+async function update(install) {
+  if (!updateState || updatePending || updateState.busy ||
+      (install && (hasRequests || updateState.phase !== 'available'))) return
+  updatePending = true
+  $('check-update').disabled = $('install-update').disabled = true
+  let status
+  try {
+    const result = await api(install ? 'update/install' : 'update/check',
+      {id:install ? updateState.latest : 'latest'})
+    status = result.update
+  } catch (e) { toast(e.message || '请重新检查更新。') }
+  finally {
+    updatePending = false
+    showUpdate(status || updateState)
+    refresh(true)
+  }
+}
+$('check-update').onclick = () => update(false)
+$('install-update').onclick = () => update(true)
+let previous
+const handoff=/^#\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(location.hash)?location.hash:''
+function render(data){
+  const {sessions,requests,tail:active}=data
+  hasRequests = requests.length > 0
+  showUpdate(data.update)
+  $('host').textContent = data.name
+  $('network').className = active ? 'online' : 'off'
+  $('network').textContent = active ? 'Tailscale 在线' : '私网未连接'
+  $('health').textContent = data.note || ''
+  $('connect').hidden = $('detail').hidden = !active
   $('action-title').textContent=handoff?'接力当前会话':'配对 iPhone'
   $('apply').textContent=handoff?'已配对的手机将打开当前会话。':'在手机上轻点「请求配对」。'
   $('compare').textContent=handoff?'首次使用请申请配对并核对数字。':'核对两端的六位数字，再允许配对。'
-  $('fingerprint').textContent=lan?.fingerprint||''
   address=active?active.url+handoff:''
   if(address && previous!==address) {
     const qr=qrcode(0,'M')
@@ -137,10 +188,7 @@ function render(data){
   previous=address||'disabled'
   $('phone-url').textContent=address
   $('copy').disabled=!active
-  $('tip').textContent=local?'局域网授权绑定手机 IP，地址改变后需重新配对。':'请使用已登记的 iPhone，在 Tailscale 显示已连接后用相机扫码。无需安装根证书。'
-  const message=active?'':local?(data.mode==='tail'?'局域网直连已暂停。请切换到 Tailscale 扫码。':'当前网络与安装时不同，或证书已过期。请检查网络连接和电脑地址。'):'请在运行目录执行 node tailscale-setup.mjs 检查私网设置。'
-  $('error').textContent = message
-  $('error').hidden = !message
+  $('error').hidden = true
   const view = JSON.stringify([sessions,requests])
   if (lastView === view) return
   lastView = view
@@ -171,13 +219,19 @@ async function refresh(force = false) {
     if (n === seq) render(data)
   } catch (e) {
     if (n !== seq) return
+    if (Date.now() < reconnectUntil) {
+      $('network').textContent = '正在重连'
+      $('network').className = ''
+      $('update-title').textContent = '正在重新连接 Relay…'
+      return
+    }
+    $('check-update').disabled = $('install-update').disabled = true
     $('connect').hidden=$('detail').hidden=true
     $('network').textContent = '连接中断'
     $('network').className = 'off'
     $('error').hidden = false
     $('error').textContent = '暂时无法读取配对状态，请确认本机 Relay 服务正在运行。'
     $('requests').replaceChildren()
-    latest=null
     lastView = null
   } finally { if (n === seq) inFlight = false }
 }

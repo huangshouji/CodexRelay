@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { verify as sameUser } from './verify.mjs'
 import { RelayError } from './state.mjs'
 import { json, parseBody } from './http.mjs'
+import { createUpdater } from './updates.mjs'
 
 const resources = new Map([
   ['/', ['manager/index.html', 'text/html; charset=utf-8']],
@@ -12,7 +13,7 @@ const resources = new Map([
   ['/qrcode.js', ['manager/qrcode.js','text/javascript; charset=utf-8']]
 ])
 
-export function managerServer(config, state, {verify=sameUser, network, stop}={}) {
+export function managerServer(config, state, {verify=sameUser, network, stop, codex, updates=createUpdater({codex})}={}) {
   const verified = new WeakMap()
   const server = createServer({ requestTimeout: 12000, headersTimeout: 8000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
@@ -41,7 +42,6 @@ export function managerServer(config, state, {verify=sameUser, network, stop}={}
       if (req.method === 'GET' && route === '/status') {
         const info = await network()
         const device = id => {
-          if (id.startsWith('lan:'))return {name:'局域网 · '+id.slice(4),phone:true,online:null}
           const peer = info.peers.find(p => p.ID === id)
           const stored = config.devices.find(p => p.id === id)
           return { name: peer?.HostName || stored?.name || '已移除设备',
@@ -49,7 +49,8 @@ export function managerServer(config, state, {verify=sameUser, network, stop}={}
         }
         state.compact()
         return json(res, 200, {
-          name: config.name, online:info.online, lan:info.lan, tail:info.tail, note:info.note, mode:info.mode,
+          pid:h['x-relay-cli']==='1'?process.pid:undefined,
+          name: config.name, online:info.online, tail:info.tail, note:info.note, update:updates.status(),
           phones:config.devices.map(d=>device(d.id)),
           requests: [...state.requests.values()].map(r => ({
             ...device(r.device), id: r.id, number: r.number, client: r.client, expires: r.expires
@@ -63,6 +64,13 @@ export function managerServer(config, state, {verify=sameUser, network, stop}={}
       if (req.method !== 'POST' || h.origin !== origin || h['content-type'] !== 'application/json') throw deny()
       const body = await parseBody(req)
       const { id } = body
+      if (route === '/update/check' || route === '/update/install') {
+        if (Object.keys(body).length !== 1 || typeof id !== 'string') throw deny()
+        state.compact()
+        if (route === '/update/install' && state.requests.size)
+          throw new RelayError(409,'请先处理待确认的配对请求。')
+        return json(res,202,{update:updates.action(route.slice(8),id)})
+      }
       if (route==='/shutdown' && stop && id==='shutdown' && h['x-relay-cli']==='1'){
         json(res,200,{ok:true})
         return setImmediate(stop)

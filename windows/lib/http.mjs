@@ -1,5 +1,4 @@
 import { createServer } from 'node:http'
-import { createServer as createTLS } from 'node:https'
 import { readFile } from 'node:fs/promises'
 import { RelayError, uuid } from './state.mjs'
 
@@ -32,11 +31,10 @@ export async function parseBody(req) {
   return obj
 }
 
-export function webServer(config, state, threads, {tls,lanDevice,ready=()=>true,allowPin=false}={}) {
+export function webServer(config, state, threads, {ready=()=>true,allowPin=false}={}) {
   const origin = 'https://' + config.host
   const limits = new Map()
-  if (!!tls !== !!lanDevice) throw new Error('LAN requires HTTPS')
-  const server = (tls ? createTLS : createServer)({ ...tls, requestTimeout: 15000, headersTimeout: 8000 }, async (req, res) => {
+  const server = createServer({ requestTimeout: 15000, headersTimeout: 8000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('X-Content-Type-Options', 'nosniff')
     res.setHeader('X-Frame-Options', 'DENY')
@@ -47,16 +45,10 @@ export function webServer(config, state, threads, {tls,lanDevice,ready=()=>true,
     try {
       const h = req.headers
       if(!ready()||h.host !== config.host || (h.origin !== undefined && h.origin !== origin)) throw forbidden()
-      let device
-      if (tls) {
-        if (!req.socket.encrypted || Object.keys(h).some(k=>/^(forwarded$|x-forwarded-|tailscale-|x-real-ip$)/.test(k))) throw forbidden()
-        device=lanDevice(req.socket)
-      } else {
-        const ip=h['x-forwarded-for']?.split(',').at(-1)?.trim()
-        if (req.socket.remoteAddress !== '127.0.0.1' || h['x-forwarded-proto'] !== 'https' ||
-          h['tailscale-user-login'] !== config.login) throw forbidden()
-        device=config.devices.find(d => d.ips.includes(ip))?.id
-      }
+      const ip=h['x-forwarded-for']?.split(',').at(-1)?.trim()
+      if (req.socket.remoteAddress !== '127.0.0.1' || h['x-forwarded-proto'] !== 'https' ||
+          !config.login || h['tailscale-user-login'] !== config.login) throw forbidden()
+      const device=config.devices.find(d => d.ips.includes(ip))?.id
       if (!device) throw forbidden()
       if (!req.url.startsWith('/') || req.url.startsWith('//')) throw forbidden()
       const url = new URL(req.url, origin)
@@ -86,7 +78,7 @@ export function webServer(config, state, threads, {tls,lanDevice,ready=()=>true,
       if (get && path === '/api/session') return respond({ authenticated: !!session, host: config.name })
       if (!get && path.startsWith('/api/pair')) {
         const client = body.standalone === true ? '主屏幕' : /Safari\//.test(h['user-agent'] || '') && !/(Chrome|CriOS|Edg|FxiOS)\//.test(h['user-agent'] || '') ? 'Safari' : '浏览器'
-        if (allowPin && !tls && path === '/api/pair') return respond({ ok: true, token: state.pair(body.code, device, client) })
+        if (allowPin && path === '/api/pair') return respond({ ok: true, token: state.pair(body.code, device, client) })
         if (path === '/api/pair/request') return respond(state.requestPair(device, client))
         if (path === '/api/pair/check') return respond(state.pairStatus(device, body.key))
         if (path === '/api/pair/cancel') return respond(state.pairStatus(device, body.key, true))

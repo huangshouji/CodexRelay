@@ -18,9 +18,8 @@ async function main(action){
   if(handoff&&!uuid.test(id))throw new Error('Invalid thread')
   const suffix=handoff?'#/'+id:''
   console.log('本机服务运行中，有效配对 '+info.sessions.length+' 个。')
-  console.log(info.lan?'局域网  '+info.lan.url+suffix:'局域网入口暂停。')
   console.log(info.tail?'Tailscale  '+info.tail.url+suffix:info.note)
-  if(handoff&&(info.lan||info.tail)){
+  if(handoff&&info.tail){
     const child=spawn(process.env.SystemRoot+'\\explorer.exe',[origin+'/'+suffix],{windowsHide:true,stdio:'ignore',detached:true})
     child.unref()
   }

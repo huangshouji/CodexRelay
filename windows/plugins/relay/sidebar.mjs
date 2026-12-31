@@ -31,6 +31,14 @@ const tools = [
     inputSchema:noArgs, annotations:readOnly, _meta:{ui:{visibility}}
   },
   {
+    name:'relay_update', title:'检查或升级 Relay', description:'仅由配对管理页发起，检查 GitHub 正式版或安装刚刚检查到的版本。',
+    inputSchema:{type:'object', properties:{
+      action:{type:'string',enum:['update/check','update/install']}, id:{type:'string'}, confirmation:{type:'string'}
+    }, required:['action','id','confirmation'], additionalProperties:false},
+    annotations:{readOnlyHint:false, destructiveHint:true, openWorldHint:true, idempotentHint:false},
+    _meta:{ui:{visibility}}
+  },
+  {
     name:'pairing_action', title:'更改设备配对', description:'仅在用户点击配对管理页中的操作时使用。',
     inputSchema:{type:'object', properties:{
       action:{type:'string', enum:actions}, id:{type:'string'}, confirmation:{type:'string'}
@@ -78,6 +86,13 @@ export function makeHandler(request = manager, page = renderPage) {
   const confirmation = randomUUID()
   async function call({name, arguments:args = {}}) {
     if (!args || typeof args !== 'object' || Array.isArray(args)) invalid()
+    if (name === 'relay_update') {
+      const {action,id}=args
+      if (Object.keys(args).length!==3 || args.confirmation!==confirmation || typeof id!=='string' ||
+          !(action==='update/check' && id==='latest' || action==='update/install' && /^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(id))) invalid()
+      try { return {content:[],_meta:{relay:await request(action,{id})}} }
+      catch { return failed('请刷新后重新检查更新。') }
+    }
     if (name === 'pairing_action') {
       const {action,id} = args
       if (Object.keys(args).length !== 3 || args.confirmation !== confirmation ||

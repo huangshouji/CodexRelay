@@ -1,5 +1,12 @@
 # 版本记录
 
+## [1.7.0](https://github.com/huangshouji/CodexRelay/releases/tag/v1.7.0) · 2026-12-31
+
+- Windows 移除局域网直连、相关证书和网络选择界面，仅保留 Tailscale Serve。现有 Tailscale 配对继续有效，其他设备需先登记私网身份并重新配对。
+- Windows 和 macOS 管理页、Codex 侧栏在检查到更新时展示新版发布说明。没有说明时显示提示。
+- Windows 新增一键升级，校验 ZIP 和 SHA256SUMS，保留配置并重启服务。新版启动或注册失败时尝试恢复旧版。
+- Windows 旧版用户需按 [手动升级指南](windows/README.md#软件更新) 安装一次 v1.7.0。Mac v1.5.0 及以上版本可直接在线升级。
+
 ## [1.6.0](https://github.com/huangshouji/CodexRelay/releases/tag/v1.6.0) · 2026-12-31
 
 - 新增 [Windows 预览版](windows/README.md)，包含 PowerShell 安装准备和启动脚本、Codex 侧栏插件、配对管理和 iPhone 网页。

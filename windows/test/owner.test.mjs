@@ -10,6 +10,6 @@ test('Windows checks the local TCP owner and fails closed', async t=>{
   t.after(()=>server.close())
   const response=await fetch('http://127.0.0.1:'+server.address().port+'/')
   assert.equal(await response.json(),true)
-  assert.equal(await verify({remoteAddress:'192.168.1.1',localAddress:'127.0.0.1'}),false)
+  assert.equal(await verify({remoteAddress:'203.0.113.1',localAddress:'127.0.0.1'}),false)
   assert.equal(await verify({remoteAddress:'127.0.0.1',localAddress:'127.0.0.1',remotePort:1,localPort:server.address().port}),false)
 })

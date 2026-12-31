@@ -102,9 +102,20 @@ const updateSteps = {
   verifying:'正在核对安装包…', building:'正在构建配对组件…',
   installing:'正在安装新版插件…', restarting:'正在重启 Relay…', rollback:'正在恢复原版本…'
 }
+function showNotes(value) {
+  const visible = value.phase === 'available'
+  $('release-notes').hidden = !visible
+  const body = $('release-body')
+  const text = visible ? (value.notes || '此版本未提供更新说明。') : ''
+  if (body.textContent !== text) {
+    body.textContent = text
+    body.scrollTop = 0
+  }
+}
 function showUpdate(value) {
   if (!value || updatePending) return
   updateState = value
+  showNotes(value)
   const {current,latest,target,phase,busy,message,checkedAt} = value
   const available = phase === 'available'
   const panel = $('update-panel')

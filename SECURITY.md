@@ -10,11 +10,11 @@ Use the private report link above for sensitive findings. Include affected versi
 
 单人使用的可信 Mac 或 Windows 电脑，配合本人控制的 iPhone。手机可见本地未归档交互会话中的文字、工作目录和排队消息。提交的指令在原会话的权限范围内运行，可能修改文件、访问网络或产生用量费用。不要在共用账号、不可信多用户主机或公开网络上部署。
 
-## Windows 预览版的访问边界
+## Windows 的访问边界
 
-- 局域网入口在指定网卡的 7450 端口提供 HTTPS。启用 `-AllowRouted192` 会扩大可发起配对请求的地址范围，请仅在可信网络使用。在 iPhone 上核对电脑管理页显示的证书指纹，无法核对时请停止连接。
-- 切换到 Tailscale Serve 后局域网入口暂停。只登记本人控制的无标签 iPhone，使用标签身份的电脑需手动核对设备和账号。两种入口都需要用户本人核对六位数字并授权。
-- 管理页只供本机当前用户使用。请勿转发 17591 或 17592 端口。保护好 `%LOCALAPPDATA%\CodexRelay`，其中包含私钥、设备配置和授权摘要。设备遗失或切换 Codex 账号时，请在电脑上撤销配对并检查队列中的任务。
+- 手机只能经 Tailscale Serve 的 HTTPS 端口 7449 连接。仅登记本人控制的无标签 iPhone。电脑有标签时，需手动核对所选设备与账号。配对还需要本人核对六位数字并授权。
+- 只在回环地址监听 17591 和 17592 端口。管理页检查当前 Windows 用户、来源和操作类型。本机进程可能自行构造代理头，请勿共用账户或手动转发服务端口。不要启用 Funnel。
+- 保护好 `%LOCALAPPDATA%\CodexRelay`，其中包含设备配置、授权摘要和可能存在的升级备份。设备遗失或切换 Codex 账号时，请在电脑上撤销配对并检查队列中的任务。
 
 ## macOS 的访问边界
 
@@ -30,8 +30,8 @@ Use the private report link above for sensitive findings. Include affected versi
 
 ## 软件更新
 
-更新由 Mac 本机管理接口发起。浏览器不会向 GitHub 传递配对数据、会话或私网地址。只有点击检查或升级才会联系 GitHub，GitHub 可见正常的网络请求信息。页面不能指定下载地址或命令。
+更新由电脑的本机管理接口发起。浏览器不会向 GitHub 传递配对数据、会话或私网地址。只有点击检查或升级才会联系 GitHub，GitHub 可见正常的网络请求信息。页面不能指定下载地址或命令。
 
 升级程序信任 [huangshouji/CodexRelay](https://github.com/huangshouji/CodexRelay) 的正式发布权限，通过 GitHub API 重新核对稳定版本、资产名称、长度和 SHA-256 摘要，并用发行版的 SHA256SUMS 再次核对 ZIP。以上信息均来自同一发布渠道，无法防范仓库发布权限本身被盗用。请仅在信任该发布源时使用一键升级。维护分支或 Fork 时需同时审查和调整上游仓库设置。
 
-更新使用临时的用户级 launchd 任务。它在独立目录准备程序，沿用本机配置和二维码，在程序切换期间重启 Relay。运行状态写入本机私有目录的 update-result.json。若遇到断电、磁盘故障或无法自动恢复，请从可信的原版本安装包手动重装，保留原授权数据。
+Windows 使用独立的用户进程和系统 tar.exe，只从校验通过的 ZIP 中提取程序文件。macOS 使用临时的用户级 launchd 任务。它在独立目录准备程序，沿用本机配置和二维码，在程序切换期间重启 Relay。运行状态写入本机私有目录的 update-result.json。若遇到断电、磁盘故障或无法自动恢复，请从可信的原版本安装包手动重装，保留原授权数据。

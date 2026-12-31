@@ -14,7 +14,10 @@ assert.equal(manifest.name,plugin.name)
 assert.equal(manifest.version,pkg.version,'Keep the release and plugin versions in sync')
 assert.equal(json('windows/package.json').version,pkg.version)
 assert.equal(json('windows/plugins/relay/.codex-plugin/plugin.json').version,pkg.version)
-assert.ok(readFileSync('windows/manager/index.html','utf8').includes('Windows · v'+pkg.version+'</span>'))
+for (const prefix of ['','windows/']) {
+  const page=readFileSync(prefix+'manager/index.html','utf8')
+  for (const id of ['version','check-update','release-body']) assert.ok(page.includes('id="'+id+'"'),prefix+id)
+}
 assert.equal(pkg.license,'MIT')
 assert.ok(readFileSync('LICENSE','utf8').includes('MIT License'))
 const server=json(join(root,manifest.mcpServers)).mcpServers.relay_pairing

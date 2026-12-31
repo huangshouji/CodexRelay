@@ -26,7 +26,7 @@ function asset(name,body) {
   return {name,size:body.length,state:'uploaded',digest:'sha256:'+digest(body),
     browser_download_url:'https://github.com/huangshouji/CodexRelay/releases/download/v1.10.0/'+name}
 }
-const info={tag_name:'v1.10.0',draft:false,prerelease:false,assets:[asset(filename,zip),asset('SHA256SUMS',sums)]}
+const info={body:'## Changes\r\n\r\n- 更新详情',tag_name:'v1.10.0',draft:false,prerelease:false,assets:[asset(filename,zip),asset('SHA256SUMS',sums)]}
 
 test('the public feed accepts only exact stable release assets and numeric upgrades',async ()=>{
   assert.ok(newer('1.10.0','1.9.99'))
@@ -37,6 +37,8 @@ test('the public feed accepts only exact stable release assets and numeric upgra
     return Response.json(info)
   })
   assert.equal(feed.version,'1.10.0')
+  assert.equal(feed.notes,'## Changes\n\n- 更新详情')
+  assert.equal(releaseInfo({...info,body:null}).notes,'')
   for (const patch of [{prerelease:true},{draft:true},{tag_name:'1.10.0'},{assets:[]},
     {assets:[...info.assets,info.assets[0]]},{assets:[info.assets[0],{...info.assets[1],digest:null}]},
     {assets:[{...info.assets[0],browser_download_url:'https://other.example/code.zip'},info.assets[1]]}])
@@ -67,6 +69,7 @@ test('checks are manual, upgrades require the checked version and survive servic
   assert.throws(()=>u.action('check','latest'),{status:409})
   await tick()
   assert.equal(u.status().phase,'available')
+  assert.equal(u.status().notes,'## Changes\n\n- 更新详情')
   assert.throws(()=>u.action('install','2.0.0'),{status:409})
   assert.equal(u.action('install','1.10.0').phase,'downloading')
   assert.throws(()=>u.action('install','1.10.0'),{status:409})
@@ -79,6 +82,7 @@ test('checks are manual, upgrades require the checked version and survive servic
   next.action('check','latest')
   await tick()
   assert.equal(next.status().phase,'current')
+  assert.equal(next.status().notes,undefined)
   assert.throws(()=>next.action('install','1.10.0'),{status:409})
 })
 

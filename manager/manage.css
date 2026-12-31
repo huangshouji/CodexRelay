@@ -41,6 +41,9 @@ h2{font-size:17px;line-height:1.4;font-weight:640}
 #update-panel[data-phase="failed"]{color:var(--warn);background:var(--soft)}
 #install-update{flex:none;display:flex;gap:5px;align-items:center;color:white;background:#08755e}
 #install-update:hover{background:#07604d}
+#release-notes{margin:0 16px;padding:12px 0 16px;border-top:1px solid var(--line);color:var(--text)}
+#release-notes h2{font-size:13px;margin:0 0 7px}
+#release-body{overflow:auto;max-height:min(38vh,320px);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.65;user-select:text}
 .progress{height:3px;display:none}
 #update-panel[data-busy="true"] .progress{display:block}
 .progress:before{content:"";display:block;height:100%;width:36%;background:var(--green);animation:progress 1.5s ease-in-out infinite alternate}

@@ -33,6 +33,23 @@ h2{font-size:17px;line-height:1.4;font-weight:640}
 #host{min-width:0}
 #version{font-size:12px;letter-spacing:.2px;white-space:nowrap;background:var(--soft);border-radius:6px;padding:2px 7px;font-variant-numeric:tabular-nums}
 #version:empty{display:none}
+#check-update{flex:none;margin-left:auto;color:var(--green);padding:5px 9px;margin-right:-8px}
+#update-panel{position:relative;overflow:hidden;border-radius:15px;background:var(--wash);color:var(--green);margin:-6px 0 18px}
+.update-line{display:flex;align-items:center;gap:12px;padding:14px 16px}
+#update-note{font-size:12px;margin-top:3px;line-height:1.6;color:var(--text)}
+#update-note:empty{display:none}
+#update-panel[data-phase="failed"]{color:var(--warn);background:var(--soft)}
+#install-update{flex:none;display:flex;gap:5px;align-items:center;color:white;background:#08755e}
+#install-update:hover{background:#07604d}
+#release-notes{margin:0 16px;padding:12px 0 16px;border-top:1px solid var(--line);color:var(--text)}
+#release-notes h2{font-size:13px;margin:0 0 7px}
+#release-body{overflow:auto;max-height:min(38vh,320px);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.65;user-select:text}
+.progress{height:3px;display:none}
+#update-panel[data-busy="true"] .progress{display:block}
+.progress:before{content:"";display:block;height:100%;width:36%;background:var(--green);animation:progress 1.5s ease-in-out infinite alternate}
+@keyframes progress{from{transform:translateX(-30%)}to{transform:translateX(210%)}}
+@media(prefers-reduced-motion:reduce){.progress:before{animation:none;width:100%}}
+@media(max-width:380px){.update-line{flex-wrap:wrap}}
 .panel,dialog{background:var(--paper);border:1px solid var(--line);border-radius:20px;box-shadow:0 2px 4px #00000003}
 .connect{display:flex;align-items:center;gap:clamp(20px,5vw,38px);padding:23px}
 .qr{flex:none;border:1px solid #e3eae7;background:white;border-radius:16px;padding:3px;box-shadow:0 0 0 5px var(--bg)}
@@ -85,14 +102,7 @@ dialog::backdrop{background:#12221d66;backdrop-filter:blur(3px)}
   .device{gap:10px;padding:14px}
   h1{font-size:25px}
 }
-.routes {display:flex;gap:4px;background:var(--soft);padding:4px;border-radius:13px}
-.routes button {flex:1;color:var(--muted);padding:8px 6px}
-.routes [aria-pressed=true] {color:var(--green);background:var(--paper);box-shadow:0 1px 4px #0a23151a}
 #health {margin:12px 3px 16px;font-size:13px;color:var(--muted)}
 #phone-url {font-size:13px;overflow-wrap:anywhere;margin:12px 3px;color:var(--green)}
-#certificate {font-size:12px;background:var(--soft);border-radius:12px;padding:12px 15px}
-summary {cursor:pointer;font-weight:600}
-#fingerprint {display:block;overflow-wrap:anywhere;margin:8px 0;font:12px/1.6 Consolas,monospace}
-#certificate p {margin:0;color:var(--muted)}
 #requests:not(:empty)~#detail {display:none}
 #qr{max-width:100%;height:auto}
