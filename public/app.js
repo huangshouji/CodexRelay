@@ -583,11 +583,17 @@ function questionCard(item) {
   }
   for (const [index, q] of item.questions.entries()) {
     const section = el('fieldset')
-    const caption = { pending:'待回答', queued:'已排队', answered:'已回答', history:'历史提问' }[q.state]
+    const caption = { pending:'待回答', queued:'已回答', answered:'已回答', history:'历史提问' }[q.state]
     const label = item.questions.length > 1 ? caption + ' · ' + (index+1) + '/' + item.questions.length : caption
     section.append(el('legend','question-label',label), el('p','question-title',q.title))
     card.append(section)
     if (q.state !== 'pending') {
+      if (q.delivery === 'waiting') {
+        const reply = el('div','submitted-answer')
+        reply.append(icon('check'),el('span','',q.answer))
+        section.append(reply)
+      }
+      if (q.delivery === 'syncing') section.append(el('p','answer-notice','正在同步会话记录…'))
       fields.push(null)
       continue
     }
@@ -641,7 +647,8 @@ function questionCard(item) {
       try {
         const result = await api(view.path+'/answer', {messageId:item.id, answers:values, requestId:retry.requestId})
         if (view !== current) return
-        notice.textContent = result.queued ? '已排队，等待电脑处理' : '已提交'
+        notice.textContent = result.queued ? '已回答，等待 Codex 接收' : '已回答'
+        toast(notice.textContent)
         send.hidden = true
       } catch (error) {
         if (view !== current || error === stale) return
@@ -1449,6 +1456,41 @@ async function refreshList(manual = false) {
 
 $('reload').onclick = () => refreshList(true)
 
+// Unlike the list sync, a page refresh also picks up new HTML, JS and styles.
+// Check reachability first so a service restart leaves the current page usable.
+$('refresh-page').onclick = async () => {
+  const btn = $('refresh-page')
+  if (btn.disabled) return
+  const epoch = generation
+  btn.disabled = true
+  btn.classList.add('busy')
+  $('refresh-page-label').textContent = '刷新中…'
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 6000)
+  try {
+    const page = await fetch('/', { method:'HEAD', cache:'no-store', credentials:'omit', redirect:'error', signal:controller.signal })
+    if (!page.ok) throw new Error()
+    if (epoch !== generation) return
+    if (voice) return toast('请先完成或取消语音输入')
+    const messages = $('messages')
+    if (messages.querySelector('.question-card.pending .answer-option[aria-pressed="true"]') ||
+        Array.from(messages.querySelectorAll('.question-card.pending textarea')).some(input => input.value.trim())) {
+      const ok = await confirmAction({
+        title:'刷新页面？', message:'刷新会清除题卡中尚未提交的回答。', confirmLabel:'刷新页面'
+      })
+      if (!ok || epoch !== generation) return
+    }
+    location.reload()
+  } catch {
+    if (epoch === generation) toast('暂时无法刷新，请检查连接后重试')
+  } finally {
+    clearTimeout(timer)
+    btn.disabled = false
+    btn.classList.remove('busy')
+    $('refresh-page-label').textContent = '刷新页面'
+  }
+}
+
 // A view object owns all in-flight work for one visit to a thread. A delayed
 // response cannot overwrite another thread, even if the user comes back to it.
 function route() {
@@ -1714,8 +1756,10 @@ function forget(id, requestId) {
 async function cancel(view, item) {
   if (!item.canCancel || view.cancelling.has(item.id)) return
   const ok = await confirmAction({
-    title: '撤回这条消息？',
-    message: '将尝试从 ' + hostLabel + ' 的队列中撤回；已经开始处理的消息无法撤回。',
+    title: item.isAnswer ? '撤回这条回答？' : '撤回这条消息？',
+    message: item.isAnswer
+      ? '只撤回这次提交。会话中已有的回答会保留，Codex 已接收的回答无法撤回。'
+      : '将尝试从' + hostLabel + '的队列中撤回。已经开始处理的消息无法撤回。',
     confirmLabel: '撤回',
     danger: true
   })
@@ -1726,7 +1770,7 @@ async function cancel(view, item) {
     await api(view.path + '/cancel', { id: item.id })
     if (current === view) {
       view.queued = view.queued.filter(q => q.id !== item.id)
-      toast('已从队列撤回')
+      toast(item.isAnswer ? '已撤回回答' : '已从队列撤回')
     }
   } catch (error) {
     if (current === view) toast(error.message)
@@ -1734,16 +1778,44 @@ async function cancel(view, item) {
     if (current === view) {
       view.cancelling.delete(item.id)
       renderOutgoing()
-      if (!stream?.connected) refreshThread(false)
+      refreshThread(true)
     }
   }
+}
+
+function answerReceipt(view, item, onCard) {
+  const receipt = el('div', 'answer-receipt')
+  receipt.setAttribute('role','status')
+  if (!onCard) receipt.append(el('div', 'receipt-text', item.text))
+  const info = el('div', 'receipt-info')
+  const time = item.submittedAt ? new Date(item.submittedAt).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'}) : ''
+  info.append(el('strong','',time ? '已回答 · ' + time : '已回答'))
+  const waiting = view.cancelling.has(item.id)
+  if (item.canCancel) {
+    const undo = button(waiting ? '正在撤回…' : '撤回回答', () => cancel(view,item))
+    undo.disabled = waiting
+    info.append(undo)
+  }
+  const status = item.alsoAnswered
+    ? '这道题在会话中已有回答。这条提交仍在等待接收。'
+    : view.thread?.status === 'active'
+      ? '回答已送到电脑，等待本轮结束后由 Codex 接收。无需再答。'
+      : '回答已送到电脑，等待 Codex 接收。无需再答。'
+  receipt.append(info,el('p',item.alsoAnswered ? 'error' : '',status))
+  return receipt
 }
 
 function renderOutgoing() {
   const v = current
   const out = $('outgoing')
   const local = session.outbox.get(v.id)
-  const key = JSON.stringify([v.queued, v.accepted, local, [...session.pending], [...v.cancelling]])
+  const onCards = new Set()
+  if (v.queued.some(q => q.isAnswer)) {
+    for (const row of v.rows.values()) {
+      for (const q of row.questions || []) if (q.queueId) onCards.add(q.queueId)
+    }
+  }
+  const key = JSON.stringify([v.queued, v.accepted, local, [...session.pending], [...v.cancelling], v.thread?.status, [...onCards]])
   if (v.lastOutgoing === key) return
   v.lastOutgoing = key
   out.replaceChildren()
@@ -1756,11 +1828,15 @@ function renderOutgoing() {
     return actions
   }
   for (const q of v.queued) {
+    if (q.isAnswer) {
+      out.append(answerReceipt(v, q, onCards.has(q.id) && !q.alsoAnswered))
+      continue
+    }
     const waiting = v.cancelling.has(q.id)
     const actions = bubble(q.text, waiting ? '正在撤回…' : '已排队')
     if (q.canCancel && !waiting) actions.append(button('撤回', () => cancel(v, q)))
   }
-  if (v.queued.length) out.append(el('p', 'queue-note', '由 ' + hostLabel + ' 处理。若长时间未启动，请在 ' + hostLabel + ' 打开原会话。'))
+  if (v.queued.some(q => !q.isAnswer)) out.append(el('p', 'queue-note', '由 ' + hostLabel + ' 处理。若长时间未启动，请在 ' + hostLabel + ' 打开原会话。'))
   for (const item of v.accepted) bubble(item.text, item.queued ? '已排队' : '已发送')
   for (const item of local) {
     if (session.pending.has(item.requestId)) {

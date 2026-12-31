@@ -133,13 +133,72 @@ test('async questions survive summary omission, submit together, stay cancellabl
     questionItemId:JSON.stringify(['request_user_input_async',ask.id,index]), question:title,answer:body.answers[index]
   })))
   const after = await threads.detail(threadId)
-  assert.equal(after.messages[0].questions[1].state,'queued')
+  assert.equal(results.find(r=>r.status==='fulfilled').value.state,'answered')
+  assert.equal(after.messages[0].questions[1].state,'answered')
+  assert.equal(after.messages[0].questions[1].delivery,'waiting')
+  assert.equal(after.messages[0].questions[1].answer,'测试 <按钮>')
+  assert.equal(after.messages[0].questions[1].queueId,items[0].id)
+  assert.equal(after.queued[0].isAnswer,true)
+  assert.ok(after.queued[0].submittedAt)
   assert.equal(after.queued[0].text,'发布\n测试 <按钮>')
   assert.equal(after.queued[0].canCancel,true)
   await assert.rejects(threads.answer(threadId,{...body,requestId:randomUUID()}),{status:409})
   await threads.cancel(threadId,items[0].id)
   assert.equal((await threads.detail(threadId)).messages[0].questions[0].state,'pending')
   assert.ok(!calls.some(([m])=>/approve|resume|turn\/start/.test(m)))
+})
+
+test('all paired views close the form during queue handoff, then use the desktop transcript',async t=>{
+  const {threads,rpc,items,dir}=fixture(t)
+  rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
+  rpc.recent=[{turnId:'turn',item:ask}]
+  const body={messageId:'turn/'+ask.id,answers:['发布','说明'],requestId:randomUUID()}
+  await threads.answer(threadId,body)
+  const second=new Threads(rpc,new State(dir),()=>{})
+  const status=async()=> (await second.detail(threadId)).messages[0].questions[0]
+  assert.equal((await status()).state,'answered')
+  const [consumed]=items.splice(0)
+  assert.equal((await status()).delivery,'syncing')
+  await assert.rejects(second.answer(threadId,{...body,requestId:randomUUID()}),{status:409})
+  rpc.recent.unshift({turnId:'turn',item:{type:'userMessage',id:'reply',content:consumed.input,startedAtMs:1}})
+  assert.deepEqual(await status(),{title:'发布吗？',state:'answered'})
+  assert.equal(second.pendingDelivery.size,0)
+  assert.equal(items.length,0)
+})
+
+test('a different desktop answer closes the form and keeps the earlier phone answer retractable',async t=>{
+  const {threads,rpc,items}=fixture(t)
+  rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
+  rpc.recent=[{turnId:'turn',item:ask}]
+  const body={messageId:'turn/'+ask.id,answers:['发布','说明'],requestId:randomUUID()}
+  await threads.answer(threadId,body)
+  const text=items[0].input[0].text.replace('"answer":"发布"','"answer":"保留本机"')
+  rpc.recent.unshift({turnId:'turn',item:{type:'userMessage',id:'reply',content:[{type:'text',text}],startedAtMs:1}})
+  const page=await threads.detail(threadId)
+  assert.equal(page.queued[0].alsoAnswered,true)
+  assert.equal(page.queued[0].canCancel,true)
+  assert.equal(page.messages[0].questions[0].state,'answered')
+  assert.equal(page.messages[1].text,'保留本机\n说明')
+  await threads.cancel(threadId,page.queued[0].id)
+  assert.equal((await threads.detail(threadId)).messages[0].questions[0].state,'answered')
+})
+
+test('answer wake-up waits for an active turn and opens the idle desktop once', async t=>{
+  t.mock.timers.enable({apis:['setTimeout']})
+  const {threads,rpc}=fixture(t)
+  const opened=[]
+  threads.open=async (...args)=>opened.push(args)
+  rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
+  rpc.recent=[{turnId:'turn',item:ask}]
+  await threads.answer(threadId,{messageId:'turn/'+ask.id,answers:['发布','测试'],requestId:randomUUID()})
+  t.mock.timers.tick(3000)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal(opened.length,0)
+  rpc.turns[0].status='completed'
+  t.mock.timers.tick(15000)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.deepEqual(opened,[[threadId,true]])
+  assert.equal(threads.timers.size,0)
 })
 
 test('desktop replies with trailing newlines show only the answer and close the matching question across turns',async t=>{

@@ -24,7 +24,9 @@ npm run status
 
 Refresh any phone tabs left open during an upgrade. Tap the microphone next to a message or question to dictate in Mandarin. Tap **完成** to edit the transcript or **取消** to restore the original text. Your browser or operating system may process speech online. Relay receives only the text you submit. Use [iPhone keyboard dictation](https://support.apple.com/guide/iphone/iph2c0651d2/ios) if browser recognition is unavailable.
 
-For recent structured questions, choose an option, add a note or enter your own answer. Tap **提交回答** after filling in the group. **已排队** means the reply is waiting in the desktop queue. **已回答** means it appears in the thread. Relay checks the latest 100 events across the newest 20 turns, extending to 300 events for long turns. Use the computer for older questions.
+For recent structured questions, choose an option, add a note or enter your own answer. Tap **提交回答** after filling in the group. After successful submission, **已回答** closes the question across synchronized Relay pages. Replies still use the native desktop queue. Tap **撤回回答** to withdraw a reply before Codex receives it. A running desktop turn may still show the original prompt. There is no need to answer twice. Relay checks the latest 100 events across the newest 20 turns, extending to 300 events for long turns. Use the computer for older questions.
+
+Tap **刷新页面** next to the conversation heading to reload the entire phone interface. The top-right icon refreshes only the list.
 
 Installation starts a login agent, registers a local plugin, and adds a tailnet-only HTTPS listener on port 7449. Never share the management port (17592) or expose the service via Funnel. The CLI uses experimental queue methods. The preflight checks for these methods. Use `RELAY_CODEX` and `RELAY_TAILSCALE` to select specific executable paths if needed.
 

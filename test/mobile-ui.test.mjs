@@ -109,7 +109,7 @@ function loadApp(setup) {
   }
   setup?.(context)
   const source = setup ? script.replace(/\nboot\(\)\s*$/,'\ncurrent = { id:"demo", ready:true, draftKey:"draft", path:"threads/demo" }') : script
-  runInNewContext(source + '\n;globalThis.__test = { richText, safeHref, showFilter, projectKey, buildGroups, formatTime, isPinned, questionCard, cancelVoice }', context)
+  runInNewContext(source + '\n;globalThis.__test = { richText, safeHref, showFilter, projectKey, buildGroups, formatTime, isPinned, questionCard, answerReceipt, cancelVoice }', context)
   return { ...context.__test, get }
 }
 
@@ -139,6 +139,55 @@ test('public/index.html complies with strict CSP and provides every DOM ID refer
   const referencedIds = [...new Set([...script.matchAll(/\$\('([^']+)'\)/g)].map(m => m[1]))]
   const missing = referencedIds.filter(id => !htmlIds.has(id))
   assert.deepEqual(missing, [], 'Missing IDs in index.html: ' + missing.join(', '))
+})
+
+test('home page refresh checks the page once, leaves list sync separate and recovers offline',async () => {
+  let reloads=0, finish
+  const calls=[]
+  const {get}=loadApp(ctx=>{
+    ctx.location.reload=()=>{reloads++}
+    ctx.fetch=(url,opts)=>{
+      calls.push([url,opts.method,opts.cache])
+      return new Promise(resolve=>{finish=resolve})
+    }
+  })
+  assert.match(html,/<aside id="library">[\s\S]*?id="refresh-page"[\s\S]*?>刷新页面<\/span>[\s\S]*?<\/aside>/)
+  const refresh=get('refresh-page')
+  const pending=refresh.onclick()
+  assert.ok(refresh.disabled && refresh.classList.contains('busy'))
+  assert.equal(get('refresh-page-label').textContent,'刷新中…')
+  await refresh.onclick()
+  assert.deepEqual(calls,[['/','HEAD','no-store']])
+  finish({ok:false})
+  await pending
+  assert.equal(reloads,0)
+  assert.equal(refresh.disabled,false)
+  assert.match(get('toast').textContent,/重试/)
+  assert.equal(get('refresh-page-label').textContent,'刷新页面')
+  const retry=refresh.onclick()
+  finish({ok:true})
+  await retry
+  assert.equal(reloads,1)
+  assert.notEqual(get('reload').onclick,refresh.onclick)
+})
+
+test('home page refresh protects unsent question answers on a split screen',async () => {
+  let reloads=0
+  const {get}=loadApp(ctx=>{
+    ctx.location.reload=()=>{reloads++}
+    ctx.fetch=async()=>({ok:true})
+  })
+  get('messages').querySelectorAll=()=>[{value:'还没写完'}]
+  const first=get('refresh-page').onclick()
+  await new Promise(resolve=>setImmediate(resolve))
+  get('confirm-cancel').onclick()
+  await first
+  assert.equal(reloads,0)
+  const second=get('refresh-page').onclick()
+  await new Promise(resolve=>setImmediate(resolve))
+  get('confirm-ok').onclick()
+  await second
+  assert.equal(reloads,1)
 })
 
 test('iPhone speech preview replaces the selected range, waits for final results and never sends',async () => {
@@ -231,6 +280,20 @@ test('dictation into a question enables submit and restores the separate message
   assert.equal(submit.disabled,false)
   assert.equal(get('draft').value,'保留的草稿')
   assert.equal(get('send').disabled,false)
+})
+
+test('a submitted phone answer is read-only and distinguishes delivery from answering',()=>{
+  const {questionCard,answerReceipt}=loadApp(()=>{})
+  const card=questionCard({id:'item',questions:[{title:'发布吗？',state:'answered',delivery:'waiting',answer:'发布'}]})
+  assert.match(textOf(card),/已回答发布吗？发布/)
+  assert.equal(findAll(card,n=>n.tag==='textarea'||n.tag==='button').length,0)
+  const view={thread:{status:'active'},cancelling:new Set()}
+  const item={id:'a',text:'发布',canCancel:true}
+  const receipt=answerReceipt(view,item,true)
+  assert.match(textOf(receipt),/撤回回答/)
+  assert.match(textOf(receipt),/等待本轮结束/)
+  assert.doesNotMatch(textOf(receipt),/已排队|已接收/)
+  assert.match(textOf(answerReceipt(view,{...item,alsoAnswered:true},false)),/已有回答/)
 })
 
 test('question cards require explicit selection or text for each question and submit only once',async () => {

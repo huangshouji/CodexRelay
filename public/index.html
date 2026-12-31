@@ -71,9 +71,15 @@
         <header class="toolbar">
           <div class="brand"><img src="/icon.svg" width="29" height="29" alt="">CodexRelay</div>
           <button id="settings" aria-label="查看设备与配对设置"><span class="dot"></span><span id="device" class="truncate"></span><svg class="icon"><use href="#down"/></svg></button>
-          <button class="tool" id="reload" aria-label="刷新会话列表"><svg class="icon"><use href="#refresh"/></svg></button>
+          <button type="button" class="tool" id="reload" aria-label="刷新会话列表" title="仅刷新会话列表"><svg class="icon" aria-hidden="true"><use href="#refresh"/></svg></button>
         </header>
-        <div class="heading"><h1>会话</h1><span id="count"></span></div>
+        <div class="heading">
+          <h1>会话</h1><span id="count"></span>
+          <button type="button" id="refresh-page" title="重新加载页面和会话列表">
+            <svg class="icon" aria-hidden="true"><use href="#refresh"/></svg>
+            <span id="refresh-page-label">刷新页面</span>
+          </button>
+        </div>
         <div class="filters">
           <label class="search">
             <svg class="icon"><use href="#search"/></svg>

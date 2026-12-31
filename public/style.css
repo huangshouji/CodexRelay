@@ -134,8 +134,11 @@ dialog .toolbar { padding: 0; margin-right: -10px }
 .polling .dot { background: var(--warning) }
 .disconnected .dot { background: var(--error) }
 #settings .icon,.project .icon:last-of-type { width: 14px; height: 14px; stroke-width: 2.3 }
-.heading { gap: 10px; padding: 7px var(--right) 14px var(--left); align-items: baseline }
-#count { font-size: 15px; color: var(--dim); font-variant-numeric: tabular-nums }
+.heading { gap: 10px; padding: 3px var(--right) 11px var(--left); flex: none }
+#count { font-size: 15px; color: var(--dim); font-variant-numeric: tabular-nums; padding-top: 8px }
+#refresh-page { display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin-left: auto; min-height: 44px; min-width: 106px; padding: 0 12px; border-radius: 22px; background: var(--accent-bg); color: var(--accent); font-size: 14px; font-weight: 600; white-space: nowrap }
+#refresh-page .icon { width: 17px; height: 17px; stroke-width: 2.1 }
+#refresh-page:disabled { opacity: .8 }
 .filters { gap: 8px; padding: 0 var(--right) 14px var(--left) }
 .search,.project { background: var(--field); border-radius: 12px; height: 41px; padding: 0 10px; gap: 6px; color: var(--sub); border: 1px solid transparent; min-width: 0 }
 .search { flex: 1; color: var(--dim); padding-right: 6px }
@@ -237,6 +240,12 @@ dialog .toolbar { padding: 0; margin-right: -10px }
 .question-card fieldset + fieldset { margin-top: 18px }
 .question-label { font-size: 13px; color: var(--accent); font-weight: 600; padding: 0 }
 .question-title { margin-top: 5px; font-weight: 550; white-space: pre-wrap }
+.submitted-answer { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; white-space: pre-wrap; color: var(--accent) }
+.submitted-answer .icon { margin-top: 2px; stroke-width: 2.4 }
+.answer-receipt { padding: 6px 14px 12px; border-radius: 16px; background: var(--soft); margin: 12px 0; font-size: 14px; color: var(--sub); overflow-wrap: anywhere }
+.receipt-text { margin-top: 8px; color: var(--ink); white-space: pre-wrap; font-size: 16px }
+.receipt-info { display: flex; align-items: center; justify-content: space-between; min-height: 36px; color: var(--accent) }
+.receipt-info button { min-height: 44px; padding-left: 10px; font-weight: 500 }
 .answer-option,.answer-custom,.answer-actions { display: flex; align-items: center; gap: 10px; margin-top: 10px }
 .answer-option,.answer-custom { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; text-align: left }
 .answer-option { justify-content: space-between }
@@ -363,7 +372,9 @@ html.keyboard footer { padding-bottom: 8px }
   #file-viewer { max-height: 88dvh }
 }
 @media (max-height: 500px) {
-  .heading { display: none }
+  .heading { padding-block: 0 6px }
+  .heading h1 { font-size: 22px }
+  #count { padding-top: 3px }
   .toolbar,#chat .toolbar { padding-block: env(safe-area-inset-top) 3px }
   footer { padding-block: 5px max(5px,env(safe-area-inset-bottom)) }
   #pair .brand { display: none }
