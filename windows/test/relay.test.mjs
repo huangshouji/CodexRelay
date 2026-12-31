@@ -174,3 +174,69 @@ test('Serve headers, origin, identity, pairing, method and API boundaries', asyn
   assert.equal(html.headers['cache-control'],'no-store')
   assert.match(html.headers['content-security-policy'], /frame-ancestors 'none'/)
 })
+
+test('SSE /api/events pushes updates immediately and closes on revoke', async t => {
+  const {threads,state}=fixture(t)
+  const config={ name:'demo',host:'mac.demo.ts.net:7449', login:'user@test',
+    devices:[{id:'phone',ips:['100.76.0.1']},{id:'mac',ips:['100.76.0.2']}] }
+  const server=webServer(config,state,threads,{sse:{activeIntervalMs:5000,idleIntervalMs:5000,listIntervalMs:5000,heartbeatMs:5000}})
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  const base='http://127.0.0.1:'+server.address().port
+  const headers={host:config.host,'x-forwarded-proto':'https','x-forwarded-for':'100.76.0.1',
+    'tailscale-user-login':config.login,'content-type':'application/json','x-relay':'1',
+    origin:'https://'+config.host}
+  const token=state.pair(state.newPin(),'phone')
+  const auth={...headers,authorization:'Bearer '+token}
+  const stream=await new Promise((resolve,reject)=>{
+    const req=request(base+'/api/events?thread='+threadId,{headers:auth,method:'GET'},res=>{
+      const events=[]
+      let buf=''
+      const waiters=[]
+      res.on('data',chunk=>{
+        buf+=chunk.toString('utf8')
+        const frames=buf.split(/\r?\n\r?\n/)
+        buf=frames.pop()
+        for(const frame of frames){
+          let name='message'
+          const data=[]
+          for(const line of frame.split(/\r?\n/)){
+            if(line.startsWith('event:'))name=line.slice(6).trim()
+            else if(line.startsWith('data:'))data.push(line.slice(5).trimStart())
+          }
+          if(data.length)events.push({name,data:JSON.parse(data.join('\n'))})
+        }
+        for(let i=waiters.length-1;i>=0;i--){
+          const found=events.find(waiters[i].pred)
+          if(found){const w=waiters.splice(i,1)[0];w.resolve(found)}
+        }
+      })
+      const waitFor=(pred,ms=2000)=>new Promise((resv,rej)=>{
+        const hit=events.find(pred)
+        if(hit)return resv(hit)
+        const timer=setTimeout(()=>rej(new Error('Timed out waiting for SSE event')),ms)
+        waiters.push({pred,resolve:e=>{clearTimeout(timer);resv(e)}})
+      })
+      resolve({res,waitFor,close:()=>{req.destroy();res.destroy()}})
+    })
+    req.on('error',reject)
+    req.end()
+  })
+  t.after(()=>stream.close())
+  assert.equal(stream.res.statusCode,200)
+  await stream.waitFor(e=>e.name==='threads')
+  await stream.waitFor(e=>e.name==='thread')
+  const sendStatus=await new Promise((resolve,reject)=>{
+    const req=request(base+'/api/threads/'+threadId+'/send',{method:'POST',headers:auth},res=>{
+      res.resume()
+      res.on('end',()=>resolve(res.statusCode))
+    })
+    req.on('error',reject)
+    req.end(JSON.stringify(params()))
+  })
+  assert.equal(sendStatus,200)
+  await stream.waitFor(e=>e.name==='thread'&&e.data.queued.length===1,1500)
+  state.revoke()
+  await stream.waitFor(e=>e.name==='unauthorized',1500)
+})

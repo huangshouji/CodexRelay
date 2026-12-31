@@ -7,6 +7,7 @@ import { State,jsonRead,configPath,home } from './lib/state.mjs'
 import { Threads } from './lib/threads.mjs'
 import { Codex } from './lib/rpc.mjs'
 import { managerServer } from './lib/manager.mjs'
+import { createUpdater } from './lib/updates.mjs'
 import { webServer } from './lib/http.mjs'
 import { tailInfo } from './lib/network.mjs'
 function log(event,err) {
@@ -39,7 +40,7 @@ function status(){
   return {online,peers:tail.peers,note:tail.note,
     tail:online?{url:'https://'+tsConfig.host+'/'}:null}
 }
-const manager=managerServer(tsConfig,state,{network:status,stop,codex})
+const manager=managerServer(tsConfig,state,{network:status,stop,updates:createUpdater({codex})})
 manager.keepAliveTimeout=60000
 manager.listen(config.managerPort,'127.0.0.1')
 await once(manager,'listening')

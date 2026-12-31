@@ -18,7 +18,9 @@ function fixture(t) {
 
 test('standalone global entry opens with empty args and self-contained assets, no device actions', async t => {
   const root = fixture(t)
-  for (const name of ['manager','public']) cpSync(new URL('../'+name,import.meta.url), join(root,name), {recursive:true})
+  cpSync(new URL('../manager',import.meta.url), join(root,'manager'), {recursive:true})
+  cpSync(new URL('../../manager/manage.js',import.meta.url), join(root,'manager/manage.js'))
+  cpSync(new URL('../../public',import.meta.url), join(root,'public'), {recursive:true})
   const handle = makeHandler(assert.fail, root)
   const {tools} = await handle('tools/list')
   const [tool] = tools
@@ -100,7 +102,7 @@ test('app bridge uses only local manager RPC, including approve, reject, remove 
     }
     receive(reply)
   }}
-  const script=readFileSync(new URL('../plugins/relay/bridge.js',import.meta.url),'utf8')
+  const script=readFileSync(new URL('../../plugins/relay/bridge.js',import.meta.url),'utf8')
   const api=runInNewContext(script+'\nrelaySidebarRequest',{
     window:{parent:host,addEventListener:(_,fn)=>{receive=fn}},setTimeout,clearTimeout
   })
@@ -144,7 +146,9 @@ test('app bridge uses only local manager RPC, including approve, reject, remove 
 
 test('sidebar refresh reads only matching, installed assets after the service restarts', async t => {
   const root = fixture(t)
-  for (const name of ['manager','public']) cpSync(new URL('../'+name,import.meta.url), join(root,name), {recursive:true})
+  cpSync(new URL('../manager',import.meta.url), join(root,'manager'), {recursive:true})
+  cpSync(new URL('../../manager/manage.js',import.meta.url), join(root,'manager/manage.js'))
+  cpSync(new URL('../../public',import.meta.url), join(root,'public'), {recursive:true})
   writeFileSync(join(root,'manager/address.png'), 'fixture-qr')
   const version = JSON.parse(readFileSync(new URL('../package.json',import.meta.url))).version
   const update = {current:version, busy:true, notes:'private-test-notes'}

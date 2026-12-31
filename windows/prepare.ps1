@@ -25,7 +25,29 @@ Push-Location -LiteralPath $PSScriptRoot
 try {
     & $node scripts/preflight.mjs $codex $tailscale
     if ($LASTEXITCODE) { throw 'Preflight failed.' }
-    $shared = (Resolve-Path -LiteralPath '..\lib\releases.mjs','..\lib\update-core.mjs').Path
+    $sharedFiles = @(
+        'lib\releases.mjs',
+        'lib\update-core.mjs',
+        'lib\setup-core.mjs',
+        'lib\rpc.mjs',
+        'lib\state.mjs',
+        'lib\threads.mjs',
+        'lib\http-core.mjs',
+        'lib\manager-core.mjs',
+        'lib\sidebar-core.mjs',
+        'manager\manage.js',
+        'plugins\relay\bridge.js'
+    )
+    $repoRoot = (Resolve-Path -LiteralPath '..').Path
+    foreach ($rel in $sharedFiles) {
+        if (!(Test-Path -LiteralPath (Join-Path $repoRoot $rel) -PathType Leaf)) {
+            throw "Missing shared file: $rel"
+        }
+    }
+    $sharedPublic = Join-Path $repoRoot 'public'
+    if (!(Test-Path -LiteralPath $sharedPublic -PathType Container)) {
+        throw 'Missing shared public directory.'
+    }
     $current = Join-Path $root 'app'
     $settings = Join-Path $root 'config.json'
     if ($Update) {
@@ -57,7 +79,7 @@ try {
     $app = Join-Path $root "staging-$id"
     New-Item -ItemType Directory -Path $app | Out-Null
     $utf8 = [Text.UTF8Encoding]::new($false)
-    foreach ($name in @('.agents','lib','manager','plugins','public','scripts','server.mjs',
+    foreach ($name in @('.agents','lib','manager','plugins','scripts','server.mjs',
                         'control.mjs','start.ps1','tailscale-setup.mjs','LICENSE','package.json')) {
         Copy-Item -LiteralPath $name -Destination $app -Recurse -Force
     }
@@ -66,7 +88,12 @@ try {
     $manifest = Get-Content -LiteralPath $mcp -Encoding UTF8 -Raw | ConvertFrom-Json
     $manifest.mcpServers.relay_pairing.command = $node
     [IO.File]::WriteAllText($mcp, ($manifest | ConvertTo-Json -Depth 6), $utf8)
-    Copy-Item -LiteralPath $shared -Destination (Join-Path $app 'lib') -Force
+    foreach ($rel in $sharedFiles) {
+        $dest = Join-Path $app $rel
+        New-Item -ItemType Directory -Path (Split-Path -Parent $dest) -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $repoRoot $rel) -Destination $dest -Force
+    }
+    Copy-Item -LiteralPath $sharedPublic -Destination (Join-Path $app 'public') -Recurse -Force
     $next = Join-Path $root "config.json.$id"
     [IO.File]::WriteAllText($next, ($config | ConvertTo-Json -Depth 8), $utf8)
     if ($Update) {

@@ -14,7 +14,12 @@ const run=(file,args,options={})=>execFileSync(file,args,{
   encoding:'utf8',stdio:'pipe',timeout:30000,windowsHide:true,...options})
 const malformed='发行包内容异常，已停止升级。'
 const runtime=/^(?:(?:lib|public|manager|plugins\/relay|\.agents\/plugins|scripts)\/|(?:package\.json|server\.mjs|start\.ps1|tailscale-setup\.mjs|control\.mjs|LICENSE)$)/
-const shared=new Set(['lib/releases.mjs','lib/update-core.mjs'])
+const shared=new Set([
+  'lib/releases.mjs','lib/update-core.mjs','lib/setup-core.mjs','lib/rpc.mjs',
+  'lib/state.mjs','lib/threads.mjs','lib/http-core.mjs','lib/manager-core.mjs',
+  'lib/sidebar-core.mjs','manager/manage.js','plugins/relay/bridge.js'
+])
+const isShared=rel=>shared.has(rel)||rel.startsWith('public/')
 
 // Read named regular files into buffers. tar never chooses a destination on disk.
 export function unpack(zip,version,next,node) {
@@ -31,7 +36,7 @@ export function unpack(zip,version,next,node) {
     if(name.endsWith('/'))continue
     const entry=name.slice(prefix.length)
     const rel=entry.startsWith('windows/') ? entry.slice(8) : entry
-    if(entry===rel ? !shared.has(rel) : shared.has(rel)||!runtime.test(rel))continue
+    if(entry===rel ? !isShared(rel) : isShared(rel)||!runtime.test(rel))continue
     requireUpdate(details[i].startsWith('-') && /^[a-zA-Z0-9._/-]+$/.test(rel) &&
       !rel.split('/').some(x=>x.endsWith('.') || /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(x)) &&
       !seen.has(rel.toLowerCase()),malformed)
@@ -48,7 +53,8 @@ export function unpack(zip,version,next,node) {
   const market=jsonRead(join(next,'.agents/plugins/marketplace.json'))
   requireUpdate(pkg.name==='codex-relay' && pkg.version===version && manifest.name==='relay' &&
     manifest.version===version && market.name==='relay-local' && market.plugins?.length===1 &&
-    market.plugins[0].source?.path==='./plugins/relay' && [...shared].every(f=>seen.has(f)),malformed)
+    market.plugins[0].source?.path==='./plugins/relay' &&
+    [...shared,'public/index.html','public/app.js'].every(f=>seen.has(f)),malformed)
   const mcpFile=join(next,'plugins/relay/.mcp.json')
   const mcp=jsonRead(mcpFile)
   mcp.mcpServers.relay_pairing.command=node

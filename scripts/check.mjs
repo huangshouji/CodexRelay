@@ -25,7 +25,7 @@ const server=json(join(root,manifest.mcpServers)).mcpServers.relay_pairing
 for (const file of [manifest.onboardingSkill,manifest.interface.composerIcon,manifest.interface.logo,server.args[0]]) {
   assert.ok(existsSync(join(root,file)),file)
 }
-for (const dir of ['.','scripts','lib','test','public','manager',root]) {
+for (const dir of ['.','scripts','lib','test','public','manager',root,'windows','windows/lib','windows/scripts','windows/plugins/relay','windows/test']) {
   for (const name of readdirSync(dir)) {
     const file=join(dir,name)
     if (/\.m?js$/.test(file)) execFileSync(process.execPath,['--check',file])

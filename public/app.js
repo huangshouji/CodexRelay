@@ -4,8 +4,24 @@ const $ = id => document.getElementById(id)
 const phone = matchMedia('(max-width: 759px)')
 const tokenKey = 'relay.token'
 const stale = Symbol('session changed')
-let generation = 0, token = '', host = 'Mac', session = null, current = null
+let generation = 0, token = '', host = '电脑', hostLabel = '电脑', allowPin = false, session = null, current = null
+let stream = null
 let toastTimer
+
+function applyHostLabels() {
+  if ($('splash-text')) $('splash-text').textContent = '正在连接 ' + hostLabel + '…'
+  if ($('pair-title')) $('pair-title').textContent = '连接到 ' + hostLabel
+  if ($('open-mac')) {
+    const label = '在 ' + hostLabel + ' 上打开'
+    $('open-mac').title = label
+    $('open-mac').setAttribute('aria-label', label)
+  }
+  if ($('logout-note')) {
+    $('logout-note').textContent = '置顶和草稿只保存在此设备。解除配对后，此处的草稿和发送记录将被清除，' + hostLabel + ' 上的会话不受影响。'
+  }
+  if ($('manual')) $('manual').hidden = !allowPin
+  if ($('code')) $('code').required = allowPin
+}
 
 function el(tag, className, text) {
   const node = document.createElement(tag)
@@ -158,7 +174,7 @@ async function api(path, body) {
     if (response.status !== 401 || path === 'pair') data = await response.json()
   } catch {
     if (generation !== epoch) throw stale
-    throw new Error('无法连接 Mac，请检查 Tailscale 和 Relay 是否在线。')
+    throw new Error('无法连接 ' + hostLabel + '，请检查 Tailscale 和 Relay 是否在线。')
   } finally {
     clearTimeout(timer)
   }
@@ -173,6 +189,7 @@ async function api(path, body) {
 
 function showPair(error = '') {
   generation++
+  stopStream()
   // Revocation and expiry must clear local content just like explicit logout.
   const prefix = session?.prefix || 'relay:' + host + ':'
   try {
@@ -182,14 +199,16 @@ function showPair(error = '') {
   save(tokenKey, null)
   save('relay.host', null)
   token = ''
+  applyHostLabels()
   $('options').close()
   $('app').hidden = $('splash').hidden = true
   $('welcome').hidden = $('pair').hidden = false
   $('pair-host').textContent = host
   $('pair-error').textContent = error
   $('pair-error').hidden = !error
-  $('code').value = $('query').value = $('draft').value = ''
-  $('connect').disabled = true
+  $('query').value = $('draft').value = ''
+  if ($('code')) $('code').value = ''
+  if ($('connect')) $('connect').disabled = true
   $('threads').replaceChildren()
   $('projects').replaceChildren(new Option('全部项目', ''))
   $('projects').onchange()
@@ -198,7 +217,7 @@ function showPair(error = '') {
   warning('list-error')
   $('title').title = $('project').title = ''
   document.title = 'Relay · 配对'
-  $('manual').open = false
+  if ($('manual')) $('manual').open = false
   let saved
   try { saved = JSON.parse(sessionStorage.getItem('relay.request')) } catch {}
   if (saved?.key && saved.number && saved.expires > Date.now()) awaitingMac(saved)
@@ -224,7 +243,7 @@ function paired(key) {
   if (!key || !save(tokenKey, key)) throw new Error('请允许此网站保存数据后重新配对。')
   clearRequest()
   token = key
-  $('code').value = ''
+  if ($('code')) $('code').value = ''
   start()
 }
 function awaitingMac(ticket) {
@@ -233,7 +252,7 @@ function awaitingMac(ticket) {
   $('pair-choices').hidden = $('pair-error').hidden = true
   $('pending').hidden = false
   $('pair-number').textContent = ticket.number.slice(0,3) + ' ' + ticket.number.slice(3)
-  $('pair-status').textContent = '正在等待 Mac 确认…'
+  $('pair-status').textContent = '正在等待 ' + hostLabel + ' 确认…'
   checkPair(ticket)
 }
 async function checkPair(ticket) {
@@ -250,7 +269,7 @@ async function checkPair(ticket) {
     }
     if (result.status !== 'pending') return clearRequest('配对请求已关闭或过期，可以重新申请。')
     const remaining = Math.max(0, Math.ceil((result.expires - Date.now()) / 1000))
-    $('pair-status').textContent = '等待 Mac 确认 · 剩余 ' + remaining + ' 秒'
+    $('pair-status').textContent = '等待 ' + hostLabel + ' 确认 · 剩余 ' + remaining + ' 秒'
   } catch (err) {
     if (waiting !== ticket || err === stale) return
     $('pair-status').textContent = '连接中断，正在重试…'
@@ -262,14 +281,17 @@ async function checkPair(ticket) {
 }
 $('request').onclick = async () => {
   $('pair-error').hidden = true
-  $('request').disabled = $('connect').disabled = $('code').disabled = true
+  $('request').disabled = true
+  if (allowPin) $('connect').disabled = $('code').disabled = true
   try {
     awaitingMac(await api('pair/request', { standalone:standalone() }))
   } catch (err) {
     if (err !== stale) clearRequest(err.message)
   } finally {
-    $('code').disabled = false
-    $('connect').disabled = $('code').value.length !== 8
+    if (allowPin) {
+      $('code').disabled = false
+      $('connect').disabled = $('code').value.length !== 8
+    }
   }
 }
 $('cancel-request').onclick = async () => {
@@ -292,16 +314,18 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && waiting) checkPair(waiting)
 })
 
-$('code').oninput = () => {
-  const input = $('code')
-  input.value = input.value.replace(/\D/g, '').slice(0, 8)
-  $('connect').disabled = input.value.length !== 8
-  $('pair-error').hidden = true
+if ($('code')) {
+  $('code').oninput = () => {
+    const input = $('code')
+    input.value = input.value.replace(/\D/g, '').slice(0, 8)
+    $('connect').disabled = input.value.length !== 8
+    $('pair-error').hidden = true
+  }
 }
 
 $('pair').onsubmit = async event => {
   event.preventDefault()
-  if (waiting || $('connect').disabled) return
+  if (!allowPin || waiting || !$('connect') || $('connect').disabled) return
   $('request').disabled = $('connect').disabled = $('code').disabled = true
   $('connect').textContent = '正在配对…'
   try {
@@ -321,7 +345,7 @@ $('pair').onsubmit = async event => {
 $('settings').onclick = () => $('options').showModal()
 $('done').onclick = () => $('options').close()
 $('logout').onclick = async () => {
-  if (!confirm('解除此设备的配对，并清除此处的草稿、发送记录和置顶？Mac 上的会话及排队消息将保留。')) return
+  if (!confirm('解除此设备的配对，并清除此处的草稿、发送记录和置顶？' + hostLabel + ' 上的会话及排队消息将保留。')) return
   $('logout').disabled = true
   try {
     await api('logout', {})
@@ -337,10 +361,14 @@ $('logout').onclick = async () => {
 
 async function boot() {
   token = read(tokenKey, '')
-  host = read('relay.host', 'Mac')
+  host = read('relay.host', '电脑')
+  applyHostLabels()
   try {
     const res = await api('session')
-    host = res.host || 'Mac'
+    host = res.host || '电脑'
+    hostLabel = res.hostLabel || '电脑'
+    allowPin = res.allowPin === true
+    applyHostLabels()
     if (res.authenticated && token) start()
     else showPair(token ? '配对已失效，请重新配对。' : '')
   } catch (error) {
@@ -365,6 +393,7 @@ function start() {
   $('threads').replaceChildren(el('p', 'placeholder', '正在加载会话…'))
   route()
   refreshList()
+  startStream()
 }
 
 // Reuse stable rows and messages across polls. This keeps focus, text selections,
@@ -451,7 +480,7 @@ function renderList() {
     }
     nodes.push(session.labels.get(group), ...rows)
   }
-  if (!n) nodes.push(el('p', 'placeholder', query || filter ? '没有匹配的会话' : '暂无会话，请先在 Mac 上打开 Codex'))
+  if (!n) nodes.push(el('p', 'placeholder', query || filter ? '没有匹配的会话' : '暂无会话，请先在 ' + hostLabel + ' 上打开 Codex'))
   reconcile($('threads'), nodes)
 }
 
@@ -482,27 +511,31 @@ function showFilter() {
 $('query').oninput = () => { $('threads').scrollTop = 0; renderList() }
 $('projects').onchange = () => { showFilter(); $('query').oninput() }
 
+function applyList(s, { threads }) {
+  if (s !== session || !Array.isArray(threads)) return
+  s.threads = threads
+  for (const { id } of threads) {
+    if (!s.outbox.has(id)) s.outbox.set(id, read(s.prefix + 'out:' + id, []))
+  }
+  updateFilters(threads)
+  renderList()
+  warning('list-error')
+  $('settings').classList.remove('disconnected')
+  if (s.initial && !current && !phone.matches && threads.length) {
+    const first = threads.find(t => s.pins.has(t.id)) || threads[0]
+    history.replaceState(null, '', '#/' + encodeURIComponent(first.id))
+    openThread(first.id)
+  }
+  s.initial = false
+}
+
 async function refreshList(manual = false) {
   const s = session
   if (!s || s.loading) return
   s.loading = true
   $('reload').classList.toggle('busy', manual)
   try {
-    const { threads } = await api('threads')
-    s.threads = threads
-    for (const { id } of threads) {
-      if (!s.outbox.has(id)) s.outbox.set(id, read(s.prefix + 'out:' + id, []))
-    }
-    updateFilters(threads)
-    renderList()
-    warning('list-error')
-    $('settings').classList.remove('disconnected')
-    if (s.initial && !current && !phone.matches && threads.length) {
-      const first = threads.find(t => s.pins.has(t.id)) || threads[0]
-      history.replaceState(null, '', '#/' + encodeURIComponent(first.id))
-      openThread(first.id)
-    }
-    s.initial = false
+    applyList(s, await api('threads'))
   } catch (error) {
     if (s !== session) return
     if (s.initial) $('threads').replaceChildren()
@@ -526,6 +559,7 @@ function route() {
 }
 
 function closeThread() {
+  const hadThread = !!current
   $('draft').blur()
   current = null
   $('app').classList.remove('reading')
@@ -535,6 +569,7 @@ function closeThread() {
   $('draft').value = ''
   document.title = 'Relay · Codex 会话'
   renderList()
+  if (hadThread && session) startStream()
 }
 
 function openThread(id) {
@@ -562,6 +597,7 @@ function openThread(id) {
   updateDraft()
   renderList()
   refreshThread()
+  startStream()
 }
 
 function updateHeader() {
@@ -584,7 +620,7 @@ $('open-mac').onclick = async () => {
   $('open-mac').disabled = true
   try {
     await api(view.path + '/open', {})
-    if (current === view) toast('已请求 Mac 打开此会话')
+    if (current === view) toast('已请求 ' + hostLabel + ' 打开此会话')
   } catch (error) {
     if (current === view) toast(error.message)
   } finally {
@@ -640,6 +676,38 @@ function renderMessages(view, items, older) {
   reconcile($('messages'), Array.from(view.rows.values(), entry => entry.node))
 }
 
+function applyThread(v, data, older = false) {
+  if (v !== current || !session) return
+  const follow = !v.ready || atBottom()
+  const before = log.scrollHeight
+  const top = log.scrollTop
+  renderMessages(v, data.messages, older)
+  if (older) v.paginated = true
+  if (older || !v.paginated) v.cursor = data.nextCursor
+  $('earlier').hidden = !v.cursor
+  if (!older) {
+    v.thread = data.thread
+    v.queued = data.queued
+    const ids = new Set(v.queued.map(q => q.requestId))
+    const local = session.outbox.get(v.id)
+    if (local.some(item => ids.has(item.requestId))) persist(v.id, local.filter(item => !ids.has(item.requestId)))
+    v.accepted = v.accepted.filter(item => !ids.has(item.requestId) && Date.now() - item.time < 12000 &&
+      !data.messages.some(m => m.role === 'user' && m.text === item.text))
+    v.ready = true
+    updateHeader()
+    $('send').disabled = !$('draft').value.trim()
+  }
+  warning('chat-error')
+  const status = $('status')
+  status.replaceChildren()
+  if (v.thread?.status === 'active') status.append(el('div', 'running', 'Codex 正在处理…'))
+  else if (!v.rows.size && !v.queued.length) status.append(el('p', 'placeholder', '此会话暂无消息'))
+  renderOutgoing()
+  if (older) log.scrollTop = top + log.scrollHeight - before
+  else if (follow) bottom()
+  log.onscroll()
+}
+
 async function refreshThread(manual = false, older = false) {
   const v = current
   if (!v || !session || (older && !v.cursor)) return
@@ -653,35 +721,7 @@ async function refreshThread(manual = false, older = false) {
   $('sync').classList.toggle('busy', manual)
   try {
     const data = await api(v.path + (older ? '?cursor=' + encodeURIComponent(v.cursor) : ''))
-    if (v !== current) return
-    const follow = !v.ready || atBottom()
-    const before = log.scrollHeight
-    const top = log.scrollTop
-    renderMessages(v, data.messages, older)
-    if (older) v.paginated = true
-    if (older || !v.paginated) v.cursor = data.nextCursor
-    $('earlier').hidden = !v.cursor
-    if (!older) {
-      v.thread = data.thread
-      v.queued = data.queued
-      const ids = new Set(v.queued.map(q => q.requestId))
-      const local = session.outbox.get(v.id)
-      if (local.some(item => ids.has(item.requestId))) persist(v.id, local.filter(item => !ids.has(item.requestId)))
-      v.accepted = v.accepted.filter(item => !ids.has(item.requestId) && Date.now() - item.time < 12000 &&
-        !data.messages.some(m => m.role === 'user' && m.text === item.text))
-      v.ready = true
-      updateHeader()
-      $('send').disabled = !$('draft').value.trim()
-    }
-    warning('chat-error')
-    const status = $('status')
-    status.replaceChildren()
-    if (v.thread?.status === 'active') status.append(el('div', 'running', 'Codex 正在处理…'))
-    else if (!v.rows.size && !v.queued.length) status.append(el('p', 'placeholder', '此会话暂无消息'))
-    renderOutgoing()
-    if (older) log.scrollTop = top + log.scrollHeight - before
-    else if (follow) bottom()
-    log.onscroll()
+    applyThread(v, data, older)
   } catch (error) {
     if (v !== current) return
     if (!v.ready) $('status').replaceChildren()
@@ -719,7 +759,7 @@ function forget(id, requestId) {
 
 async function cancel(view, item) {
   if (!item.canCancel || view.cancelling.has(item.id)) return
-  if (!confirm('从 Mac 的队列中撤回这条消息？已经开始处理的消息无法撤回。')) return
+  if (!confirm('从 ' + hostLabel + ' 的队列中撤回这条消息？已经开始处理的消息无法撤回。')) return
   view.cancelling.add(item.id)
   renderOutgoing()
   try {
@@ -760,7 +800,7 @@ function renderOutgoing() {
     const actions = bubble(q.text, waiting ? '正在撤回…' : '已排队')
     if (q.canCancel && !waiting) actions.append(button('撤回', () => cancel(v, q)))
   }
-  if (v.queued.length) out.append(el('p', 'queue-note', '由 Mac 处理。若长时间未启动，请在 Mac 打开原会话。'))
+  if (v.queued.length) out.append(el('p', 'queue-note', '由 ' + hostLabel + ' 处理。若长时间未启动，请在 ' + hostLabel + ' 打开原会话。'))
   for (const item of v.accepted) bubble(item.text, item.queued ? '已排队' : '已发送')
   for (const item of local) {
     if (session.pending.has(item.requestId)) {
@@ -768,12 +808,12 @@ function renderOutgoing() {
       continue
     }
     const expired = Date.now() - item.created >= 7 * 86400000
-    const error = expired ? '已超过重试期限，请先在 Mac 核对记录。' : item.error || '发送结果待确认'
+    const error = expired ? '已超过重试期限，请先在 ' + hostLabel + ' 核对记录。' : item.error || '发送结果待确认'
     const actions = bubble(item.text, error, true)
     actions.append(copyButton(item.text))
     if (!expired) actions.append(button('重试', () => send(v, item)))
     actions.append(button('移除', () => {
-      if (!confirm('移除本机的这条记录？这不会撤回 Mac 已收到的消息。')) return
+      if (!confirm('移除本机的这条记录？这不会撤回 ' + hostLabel + ' 已收到的消息。')) return
       forget(v.id, item.requestId)
       renderOutgoing()
       renderList()
@@ -858,17 +898,103 @@ function fitViewport() {
 window.visualViewport?.addEventListener('resize', fitViewport)
 window.visualViewport?.addEventListener('scroll', fitViewport)
 addEventListener('resize', fitViewport)
+function stopStream() {
+  if (!stream) return
+  clearTimeout(stream.timer)
+  stream.closed = true
+  stream.connected = false
+  stream.controller.abort()
+  stream = null
+}
+
+function handleStreamEvent(active, s, view, name, raw) {
+  if (active.closed || session !== s) return
+  if (name === 'unauthorized') {
+    showPair('配对已失效，请重新配对。')
+    return
+  }
+  let data
+  try { data = JSON.parse(raw) } catch { return }
+  if (name === 'threads') applyList(s, data)
+  else if (name === 'thread' && view && view === current) applyThread(view, data, false)
+  else if (name === 'thread_error' && view && view === current) {
+    if (!view.ready) $('status').replaceChildren()
+    warning('chat-error', new Error(data.error || '暂时无法读取会话。'), () => refreshThread(true))
+  }
+}
+
+function startStream(backoff = 2000) {
+  stopStream()
+  if (document.hidden || !session || !token || typeof ReadableStream === 'undefined') return
+  const s = session
+  const view = current
+  const epoch = generation
+  const controller = new AbortController()
+  const active = { controller, connected: false, closed: false, timer: null, backoff }
+  stream = active
+  const url = '/api/events' + (view ? '?thread=' + encodeURIComponent(view.id) : '')
+  const reconnectStream = () => {
+    if (active.closed || stream !== active || document.hidden || generation !== epoch) return
+    active.connected = false
+    const delay = active.backoff
+    const nextBackoff = Math.min(delay * 2, 15000)
+    active.timer = setTimeout(() => {
+      if (!active.closed && stream === active) startStream(nextBackoff)
+    }, delay)
+  }
+  fetch(url, {
+    headers: { Accept: 'text/event-stream', Authorization: 'Bearer ' + token },
+    cache: 'no-store', redirect: 'error', credentials: 'omit', signal: controller.signal
+  }).then(async response => {
+    if (active.closed || generation !== epoch) return
+    if (response.status === 401) {
+      showPair('配对已失效，请重新配对。')
+      return
+    }
+    if (!response.ok || !response.body) throw new Error('stream unavailable')
+    active.connected = true
+    active.backoff = 2000
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    while (!active.closed) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const frames = buffer.split(/\r?\n\r?\n/)
+      buffer = frames.pop() || ''
+      for (const frame of frames) {
+        let name = 'message'
+        const lines = []
+        for (const line of frame.split(/\r?\n/)) {
+          if (line.startsWith('event:')) name = line.slice(6).trim()
+          else if (line.startsWith('data:')) lines.push(line.slice(5).trimStart())
+        }
+        if (lines.length) handleStreamEvent(active, s, view, name, lines.join('\n'))
+      }
+    }
+    reconnectStream()
+  }).catch(() => {
+    if (!active.closed) reconnectStream()
+  })
+}
+
 function reconnect() {
-  if (document.hidden || !session) return
+  if (document.hidden) {
+    stopStream()
+    return
+  }
+  if (!session) return
   refreshList()
   refreshThread()
+  startStream()
 }
 document.addEventListener('visibilitychange', reconnect)
 addEventListener('online', reconnect)
 addEventListener('storage', event => {
   if (event.key === tokenKey && read(tokenKey, '') !== token) location.reload()
 })
-setInterval(() => { if (!document.hidden) refreshList() }, 10000)
-setInterval(() => { if (!document.hidden) refreshThread() }, 3000)
+setInterval(() => { if (!document.hidden && !stream?.connected) refreshList() }, 10000)
+setInterval(() => { if (!document.hidden && !stream?.connected) refreshThread() }, 3000)
 fitViewport()
 boot()

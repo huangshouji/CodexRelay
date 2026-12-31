@@ -36,6 +36,7 @@ test('a phone must be approved on Mac, and only that phone can use its unique ke
   assert.equal(state.pairStatus(phone,ticket.key).status,'pending')
   assert.equal((await manager('/approve',{id:ticket.number})).status,409)
   const view=await (await manager('/status')).json()
+  assert.equal(view.update,undefined)
   assert.equal(view.requests[0].number,ticket.number)
   assert.ok(!JSON.stringify(view).includes(ticket.key))
   assert.ok(!JSON.stringify(view).includes(sha(ticket.key)))

@@ -32,10 +32,10 @@
   </svg>
   <div id="viewport">
     <section id="welcome" class="center">
-      <div id="splash"><img src="/icon.svg" width="64" height="64" alt="Relay"><p>正在连接 Mac…</p></div>
+      <div id="splash"><img src="/icon.svg" width="64" height="64" alt="Relay"><p id="splash-text">正在连接电脑…</p></div>
       <form id="pair" hidden>
         <div class="brand"><img src="/icon.svg" width="40" height="40" alt="">Relay</div>
-        <h1>连接到 Mac</h1>
+        <h1 id="pair-title">连接到电脑</h1>
         <p id="pair-help">向 <b id="pair-host"></b> 请求连接，然后在 Codex 的「配对管理」中核对数字并允许配对。</p>
         <div id="pending" hidden>
           <div id="pair-number" aria-label="核对数字"></div>
@@ -45,10 +45,10 @@
         <p id="pair-error" class="error" role="alert" hidden></p>
         <div id="pair-choices">
           <button type="button" id="request" class="primary">请求配对</button>
-          <details id="manual">
+          <details id="manual" hidden>
             <summary>使用备用配对码</summary>
             <p id="manual-help">在 Mac 上双击「配对.command」，输入显示的 8 位配对码。</p>
-            <input id="code" type="text" aria-label="8 位配对码" aria-describedby="manual-help" inputmode="numeric" pattern="[0-9]{8}" autocomplete="one-time-code" placeholder="00000000" required>
+            <input id="code" type="text" aria-label="8 位配对码" aria-describedby="manual-help" inputmode="numeric" pattern="[0-9]{8}" autocomplete="one-time-code" placeholder="00000000">
             <button id="connect" class="primary" disabled>配对</button>
           </details>
         </div>
@@ -76,7 +76,7 @@
           <header class="toolbar">
             <button class="tool" id="return" aria-label="返回会话列表"><svg class="icon"><use href="#back"/></svg></button>
             <div class="chat-name"><h2 class="truncate" id="title"></h2><div class="subtitle"><span class="truncate" id="project"></span><span id="activity"></span></div></div>
-            <button class="tool" id="open-mac" title="在 Mac 上打开" aria-label="在 Mac 上打开"><svg class="icon"><use href="#mac"/></svg></button>
+            <button class="tool" id="open-mac" title="在电脑上打开" aria-label="在电脑上打开"><svg class="icon"><use href="#mac"/></svg></button>
             <button class="tool" id="toggle-pin" aria-label="置顶会话"><svg class="icon"><use href="#pin"/></svg></button>
             <button class="tool" id="sync" aria-label="刷新会话"><svg class="icon"><use href="#refresh"/></svg></button>
           </header>
@@ -108,7 +108,7 @@
     <header class="toolbar"><h2>设备与配对</h2><button id="done" class="tool" aria-label="关闭"><svg class="icon"><use href="#close"/></svg></button></header>
     <div class="machine"><svg class="icon"><use href="#mac"/></svg><b id="host"></b></div>
     <p class="install-help"><svg class="icon"><use href="#share"/></svg> 在 Safari 的分享菜单中选择「添加到主屏幕」，从主屏幕打开后重新配对。</p>
-    <p>置顶和草稿只保存在此设备。解除配对后，此处的草稿和发送记录将被清除，Mac 上的会话不受影响。</p>
+    <p id="logout-note">置顶和草稿只保存在此设备。解除配对后，此处的草稿和发送记录将被清除，电脑上的会话不受影响。</p>
     <button id="logout">解除配对</button>
   </dialog>
 </body>

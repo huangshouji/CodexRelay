@@ -7,9 +7,10 @@ import { setImmediate as settle } from 'node:timers/promises'
 // Exercise the installed manager's polling and manual refresh without a real
 // Codex profile, device, browser or GitHub update request.
 function manager(platform, sidebar) {
-  const source = readFileSync(new URL('../'+platform+'manager/manage.js',import.meta.url),'utf8')
+  const source = readFileSync(new URL('../manager/manage.js',import.meta.url),'utf8')
   const update = {current:'1.0.0', latest:'1.1.0', phase:'available'}
-  const data = {name:'demo', phones:[], requests:[], sessions:[], update}
+  const data = {name:'demo', phones:[], requests:[], sessions:[], update,
+    ...(platform ? {tail:{url:'https://demo.ts.net:7449/'}, note:'ok'} : {})}
   const elements = new Map(), timers = new Map(), events = new Map()
   const element = () => ({dataset:{}, classList:{add(){}}, setAttribute(){}, append(){}, replaceChildren(){}})
   function get(id) {
@@ -28,6 +29,7 @@ function manager(platform, sidebar) {
     Date:class extends Date { static now() { return now } },
     window:page, document:page, location:{hash:'',reload:() => calls.push('reload')},
     AbortSignal, setTimeout, clearTimeout,
+    qrcode: () => ({ addData(){}, make(){}, createDataURL: () => 'data:image/png;base64,ok' }),
     setInterval:(fn,ms) => {timers.set(ms,fn); return ms},
     clearInterval:ms => timers.delete(ms),
     fetch:async path => {
