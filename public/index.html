@@ -22,6 +22,8 @@
   <svg width="0" height="0" class="symbols" aria-hidden="true">
     <symbol id="refresh" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M20 11a8.1 8.1 0 0 0-14-4M4 13a8.1 8.1 0 0 0 14 4"/></symbol>
     <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.75"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3"/></symbol>
+    <symbol id="stop-voice" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor" stroke="none"/></symbol>
     <symbol id="arrow" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
     <symbol id="back" viewBox="0 0 24 24"><path d="m15.5 4-8 8 8 8"/></symbol>
     <symbol id="down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
@@ -106,9 +108,15 @@
             <button class="tool" id="latest" aria-label="跳到最新消息" hidden><svg class="icon"><use href="#arrow"/></svg><span id="latest-label" hidden>新消息</span></button>
           </div>
           <footer>
+            <div class="column" id="voice-bar" hidden>
+              <span id="voice-state" role="status" aria-live="polite"></span>
+              <button type="button" id="voice-cancel">取消</button>
+              <button type="button" id="voice-done">完成</button>
+            </div>
             <form id="composer" class="column">
               <textarea id="draft" aria-label="发送消息" placeholder="继续这个会话…" enterkeyhint="enter" rows="1" maxlength="16000"></textarea>
               <span id="limit" hidden></span>
+              <button type="button" class="tool mic" id="voice" aria-label="语音输入" title="语音输入"><svg class="icon" aria-hidden="true"><use href="#mic"/></svg></button>
               <button class="tool" id="send" aria-label="发送" disabled><svg class="icon"><use href="#arrow"/></svg></button>
             </form>
           </footer>

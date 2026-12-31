@@ -566,6 +566,96 @@ function renderAttachments(threadId, attachments) {
   return wrap
 }
 
+function questionCard(item) {
+  const view = current
+  const card = el('form', 'question-card')
+  const fields = []
+  const send = button('提交回答', null, 'answer-send')
+  send.type = 'submit'
+  const notice = el('span', 'answer-notice')
+  notice.setAttribute('role','status')
+  let busy = false, retry
+  function answers() {
+    return fields.map(field => field ? [field.choice, field.input.value.trim()].filter(Boolean).join('\n') : null)
+  }
+  function update() {
+    send.disabled = busy || answers().some(value => value === '')
+  }
+  for (const [index, q] of item.questions.entries()) {
+    const section = el('fieldset')
+    const caption = { pending:'待回答', queued:'已排队', answered:'已回答', history:'历史提问' }[q.state]
+    const label = item.questions.length > 1 ? caption + ' · ' + (index+1) + '/' + item.questions.length : caption
+    section.append(el('legend','question-label',label), el('p','question-title',q.title))
+    card.append(section)
+    if (q.state !== 'pending') {
+      fields.push(null)
+      continue
+    }
+    const input = el('textarea')
+    input.rows = 2
+    input.maxLength = 16000
+    input.setAttribute('aria-label',q.title)
+    const field = {input, choice:''}
+    fields.push(field)
+    const options = []
+    function mark() {
+      for (const option of options) option.setAttribute('aria-pressed',String(option.value === field.choice))
+      input.placeholder = field.choice ? '补充说明（选填）' : options.length ? '或输入其他回答…' : '输入回答…'
+      update()
+    }
+    for (const value of q.options) {
+      const option = button('', () => {
+        field.choice = field.choice === value ? '' : value
+        mark()
+      }, 'answer-option')
+      option.value = value
+      option.append(el('span','',value), icon('check'))
+      options.push(option)
+      section.append(option)
+    }
+    const custom = el('div','answer-custom')
+    const mic = button('', () => dictate(input,mic), 'tool mic')
+    voiceLabel(mic, false)
+    input.oninput = update
+    custom.append(input,mic)
+    section.append(custom)
+    mark()
+  }
+  if (fields.some(Boolean)) {
+    card.classList.add('pending')
+    const actions = el('div','answer-actions')
+    actions.append(notice,send)
+    card.append(actions)
+    update()
+    card.onsubmit = async event => {
+      event.preventDefault()
+      if (view !== current || busy || send.disabled || !card.isConnected) return
+      if (voice) return toast('请先结束语音输入')
+      const values = answers()
+      const signature = JSON.stringify(values)
+      if (retry?.signature !== signature) retry = {signature,requestId:crypto.randomUUID()}
+      busy = true
+      update()
+      for (const section of card.querySelectorAll('fieldset')) section.disabled = true
+      notice.textContent = '正在提交…'
+      try {
+        const result = await api(view.path+'/answer', {messageId:item.id, answers:values, requestId:retry.requestId})
+        if (view !== current) return
+        notice.textContent = result.queued ? '已排队，等待电脑处理' : '已提交'
+        send.hidden = true
+      } catch (error) {
+        if (view !== current || error === stale) return
+        busy = false
+        for (const section of card.querySelectorAll('fieldset')) section.disabled = false
+        notice.textContent = error.message
+        update()
+      }
+      if (view === current) refreshThread(true)
+    }
+  }
+  return card
+}
+
 function message(item, threadId = '') {
   const node = el('article', 'message ' + item.role)
   const hasAttachments = Array.isArray(item.attachments) && item.attachments.length > 0
@@ -577,6 +667,7 @@ function message(item, threadId = '') {
     sender.append(logo, 'Codex')
     if (item.text) sender.append(copyButton(item.text))
     node.append(sender)
+    if (item.questions?.length) node.append(questionCard(item))
     if (item.text) node.append(richText(item.text, { threadId, media: item.media || null }))
     if (hasAttachments) node.append(renderAttachments(threadId, item.attachments))
   } else {
@@ -1376,6 +1467,7 @@ function updateLatestButton() {
 }
 
 function closeThread() {
+  cancelVoice()
   const hadThread = !!current
   $('draft').blur()
   current = null
@@ -1391,6 +1483,7 @@ function closeThread() {
 }
 
 function openThread(id) {
+  cancelVoice()
   $('draft').blur()
   const s = session
   const thread = s.threads.find(item => item.id === id)
@@ -1491,7 +1584,7 @@ function renderMessages(view, items, older) {
   const rows = new Map()
   for (const item of items) {
     const old = prev.get(item.id)
-    const sig = JSON.stringify([item.role, item.text, item.attachments || null, item.media || null])
+    const sig = JSON.stringify([item.role, item.text, item.attachments || null, item.media || null, item.questions || null])
     rows.set(item.id, old && old.sig === sig
       ? old : { ...item, sig, node: message(item, view.id) })
   }
@@ -1507,6 +1600,7 @@ function renderMessages(view, items, older) {
     view.rows = prefix.length < prev.size ? new Map([...prefix, ...rows]) : rows
   }
   reconcile($('messages'), Array.from(view.rows.values(), entry => entry.node))
+  if (voice && !voice.input.isConnected) cancelVoice()
 }
 
 function applyThread(v, data, older = false) {
@@ -1549,12 +1643,17 @@ function applyThread(v, data, older = false) {
     })
     v.ready = true
     updateHeader()
-    $('send').disabled = !$('draft').value.trim()
+    $('send').disabled = !!voice || !$('draft').value.trim()
   }
   warning('chat-error')
   const status = $('status')
   status.replaceChildren()
-  if (v.thread?.status === 'active') status.append(el('div', 'running', 'Codex 正在处理…'))
+  const pending = Array.from(v.rows.values()).find(row => row.questions?.some(q => q.state === 'pending'))
+  if (pending) {
+    if (pending.node !== $('messages').lastElementChild || pending.node.offsetHeight > log.clientHeight)
+      status.append(button('查看待回答的问题', () => pending.node.scrollIntoView({block:'start'}), 'jump-question'))
+  }
+  else if (v.thread?.status === 'active') status.append(el('div', 'running', 'Codex 正在处理…'))
   else if (!v.rows.size && !v.queued.length) status.append(el('p', 'placeholder', '此会话暂无消息'))
   renderOutgoing()
   updateLatestButton()
@@ -1721,6 +1820,133 @@ async function send(v, item) {
   }
 }
 
+// Browser dictation edits the selected range. Interim results are previews:
+// only a completed transcript goes through the normal draft input handler.
+let voice = null, speechNotice = false
+function voiceLabel(button, active) {
+  const label = active ? '结束语音输入' : '语音输入'
+  button.title = label
+  button.setAttribute('aria-label', label)
+  button.setAttribute('aria-pressed', String(active))
+  button.replaceChildren(icon(active ? 'stop-voice' : 'mic'))
+}
+function finishVoice(v, keep, hint = '') {
+  if (voice !== v) return
+  voice = null
+  clearTimeout(v.timer)
+  try { v.engine.abort() } catch {}
+  const { input, trigger, original, start, end } = v
+  voiceLabel(trigger, false)
+  $('voice-bar').hidden = true
+  input.readOnly = false
+  if (v.view !== current) return
+  if (!input.isConnected) return updateDraft()
+  const transcript = keep ? v.text : ''
+  input.value = transcript ? original.slice(0,start) + transcript + original.slice(end) : original
+  const cursor = start + transcript.length
+  input.setSelectionRange(cursor, transcript ? cursor : end)
+  if (transcript) input.oninput()
+  if (!transcript || input !== $('draft')) updateDraft()
+  if (hint) toast(hint)
+}
+function cancelVoice() {
+  if (voice) finishVoice(voice, false)
+}
+function stopVoice(v) {
+  if (voice !== v || v.stopping) return
+  v.stopping = true
+  clearTimeout(v.timer)
+  $('voice-state').textContent = '正在整理文字…'
+  v.timer = setTimeout(() => finishVoice(v, true, v.text ? '' : '没有听清，请重试'), 4000)
+  try { v.engine.stop() } catch { finishVoice(v, true) }
+}
+async function dictate(input, trigger) {
+  if (voice) {
+    if (voice.trigger === trigger) stopVoice(voice)
+    else toast('请先结束当前语音输入')
+    return
+  }
+  const view = current
+  if (!view || input.disabled || document.hidden) return
+  const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+  if (!Recognition || !window.isSecureContext) {
+    input.focus()
+    toast('此浏览器不支持语音识别，请点键盘上的麦克风听写')
+    return
+  }
+  if (!speechNotice) {
+    const allowed = await confirmAction({
+      title:'使用语音输入',
+      message:'语音由浏览器或系统识别，可能由其在线服务处理。Relay 不接收录音。转写后可编辑，确认后再发送。',
+      confirmLabel:'开始听写'
+    })
+    if (!allowed || view !== current || document.hidden || !input.isConnected || input.disabled || voice) return
+    speechNotice = true
+  }
+  const original = input.value
+  const start = input.selectionStart ?? original.length, end = input.selectionEnd ?? start
+  const room = (input.maxLength > 0 ? input.maxLength : 16000) - original.length + end - start
+  if (room <= 0) return toast('已经达到字数上限')
+  let engine
+  try { engine = new Recognition() } catch {
+    input.focus()
+    toast('语音识别不可用，请使用键盘听写')
+    return
+  }
+  const v = voice = { engine, view, input, trigger, original, start, end, text:'' }
+  input.blur()
+  input.readOnly = true
+  voiceLabel(trigger, true)
+  $('send').disabled = true
+  $('voice-bar').hidden = false
+  $('voice-state').textContent = '正在启动麦克风…'
+  const timeout = (ms, fn) => {
+    clearTimeout(v.timer)
+    v.timer = setTimeout(fn, ms)
+  }
+  engine.onstart = () => {
+    if (voice !== v || v.stopping) return
+    $('voice-state').textContent = '正在听写…'
+    timeout(120000, () => stopVoice(v))
+  }
+  engine.onresult = event => {
+    if (voice !== v || current !== view || document.hidden) return
+    let text = ''
+    for (const part of Array.from(event.results)) text += part[0]?.transcript || ''
+    if (!text) return
+    v.text = text.slice(0, room).replace(/[\uD800-\uDBFF]$/, '')
+    input.value = original.slice(0,start) + v.text + original.slice(end)
+    const cursor = start + v.text.length
+    input.setSelectionRange(cursor, cursor)
+    if (input === $('draft')) updateDraft()
+    input.scrollTop = input.scrollHeight
+    if (text.length > room) finishVoice(v, true, '已达到字数上限，后面的内容未写入')
+  }
+  engine.onerror = event => {
+    const reason = {
+      'not-allowed':'请允许麦克风和语音识别，或使用键盘听写',
+      'service-not-allowed':'请检查 Siri 设置，或使用键盘听写',
+      'audio-capture':'麦克风不可用，请检查权限或使用键盘听写',
+      'network':'语音识别连接失败，请使用键盘听写',
+      'no-speech':'没有听清，请重试'
+    }[event.error]
+    finishVoice(v, !!v.text, reason || '语音识别已中断，可使用键盘听写')
+  }
+  engine.onend = () => finishVoice(v, true, v.text ? '' : '没有听清，请重试或使用键盘听写')
+  timeout(20000, () => finishVoice(v, false, '麦克风未启动，请检查权限或使用键盘听写'))
+  try {
+    engine.lang = 'zh-CN'
+    engine.interimResults = true
+    engine.continuous = true
+    engine.start()
+  } catch { finishVoice(v, false, '语音识别不可用，请使用键盘听写') }
+}
+$('voice').onclick = () => dictate($('draft'), $('voice'))
+$('voice-cancel').onclick = cancelVoice
+$('voice-done').onclick = () => { if (voice) stopVoice(voice) }
+addEventListener('pagehide', cancelVoice)
+document.addEventListener('visibilitychange', () => { if (document.hidden) cancelVoice() })
+
 function updateDraft() {
   const draft = $('draft')
   const follow = atBottom()
@@ -1728,7 +1954,7 @@ function updateDraft() {
   draft.style.height = draft.scrollHeight + 'px'
   $('limit').hidden = draft.value.length < 15000
   $('limit').textContent = '余 ' + (16000 - draft.value.length)
-  $('send').disabled = !current?.ready || !draft.value.trim()
+  $('send').disabled = !!voice || !current?.ready || !draft.value.trim()
   if (follow) bottom()
 }
 
@@ -1749,7 +1975,7 @@ $('draft').onkeydown = event => {
 $('composer').onsubmit = event => {
   event.preventDefault()
   const text = $('draft').value.trim()
-  if (!current?.ready || !text || text.length > 16000) return
+  if (voice || !current?.ready || !text || text.length > 16000) return
   const item = { text, requestId: crypto.randomUUID(), created: Date.now() }
   if (!persist(current.id, [...session.outbox.get(current.id), item])) return
   $('draft').value = ''

@@ -37,7 +37,7 @@ function fixture(t) {
       return {deleted:index>=0}
     }
     if (method === 'thread/turns/list') return { data:rpc.turns ?? [], nextCursor:'older' }
-    if (method === 'thread/items/list') return { data: [{item:entry('agentMessage','live','Working')}] }
+    if (method === 'thread/items/list') return rpc.itemPage?.(args) ?? { data:rpc.recent?.slice() ?? [{item:entry('agentMessage','live','Working')}] }
     throw new Error('Unexpected call ' + method)
   }}
   const threads = new Threads(rpc, state, () => {})
@@ -94,6 +94,72 @@ test('only current account and interactive threads, chronological page, no raw t
   assert.equal(live.messages.at(-1).text,'Working')
 })
 
+const ask = { type:'agentMessage', id:'call_123', delivery:'async', text:'question fallback',
+  questions:[{title:'发布吗？',options:['发布','保留本机']},{title:'补充说明',options:null}] }
+
+test('long turns recover earlier questions without replaying older tool chatter',async t=>{
+  const {threads,rpc,calls}=fixture(t)
+  rpc.turns=[{id:'long',status:'inProgress',items:[]}]
+  rpc.itemPage=({cursor})=>cursor
+    ? {data:[{turnId:'long',item:ask},{turnId:'long',item:entry('agentMessage','omit','old')}],nextCursor:null}
+    : {data:[{turnId:'long',item:{...entry('agentMessage','live','new'),startedAtMs:2}}],nextCursor:'previous'}
+  const page=await threads.detail(threadId)
+  assert.equal(page.messages.length,2)
+  assert.equal(page.messages[0].questions[0].state,'pending')
+  assert.equal(page.messages[1].text,'new')
+  assert.equal(calls.filter(([m])=>m==='thread/items/list').length,2)
+})
+
+test('async questions survive summary omission, submit together, stay cancellable and never approve tools', async t => {
+  const {threads,rpc,items,calls} = fixture(t)
+  rpc.turns = [{id:'turn',status:'inProgress',items:[]}]
+  rpc.recent = [{turnId:'turn',item:ask}]
+  const page = await threads.detail(threadId)
+  const [message] = page.messages
+  assert.equal(message.questions[0].state,'pending')
+  assert.deepEqual(message.questions[0].options,ask.questions[0].options)
+  assert.equal(message.text,'')
+  const body = {messageId:message.id,answers:['发布','测试 <按钮>'],requestId:randomUUID()}
+  await assert.rejects(threads.answer(threadId,{...body,answers:['发布',' ']}),{status:400})
+  await assert.rejects(threads.answer(threadId,{...body,messageId:'turn/unknown'}),{status:409})
+  await assert.rejects(threads.answer(randomUUID(),body),{status:404})
+  const results = await Promise.allSettled([threads.answer(threadId,body),threads.answer(threadId,body)])
+  assert.equal(results.filter(r=>r.status==='fulfilled').length,1)
+  assert.equal(items.length,1)
+  const raw = items[0].input[0].text
+  assert.match(raw,/^<send_user_message_question_reply>\n.*\n<\/send_user_message_question_reply>$/)
+  const rows = JSON.parse(raw.split('\n')[1])
+  assert.deepEqual(rows,ask.questions.map(({title},index)=>({
+    questionItemId:JSON.stringify(['request_user_input_async',ask.id,index]), question:title,answer:body.answers[index]
+  })))
+  const after = await threads.detail(threadId)
+  assert.equal(after.messages[0].questions[1].state,'queued')
+  assert.equal(after.queued[0].text,'发布\n测试 <按钮>')
+  assert.equal(after.queued[0].canCancel,true)
+  await assert.rejects(threads.answer(threadId,{...body,requestId:randomUUID()}),{status:409})
+  await threads.cancel(threadId,items[0].id)
+  assert.equal((await threads.detail(threadId)).messages[0].questions[0].state,'pending')
+  assert.ok(!calls.some(([m])=>/approve|resume|turn\/start/.test(m)))
+})
+
+test('desktop replies with trailing newlines show only the answer and close the matching question across turns',async t=>{
+  const {threads,rpc}=fixture(t)
+  const rows=ask.questions.map(({title},i)=>({questionItemId:JSON.stringify(['request_user_input_async',ask.id,i]),question:title,answer:'回答 '+i}))
+  const raw='  <send_user_message_question_reply>\r\n'+JSON.stringify(rows)+'\r\n</send_user_message_question_reply>\n'
+  const reply={type:'userMessage',id:'u',content:[{type:'text',text:raw}]}
+  rpc.turns=[{id:'second',status:'completed',items:[reply]},{id:'first',status:'completed',items:[]}]
+  rpc.recent=[{turnId:'second',item:reply},{turnId:'first',item:ask}]
+  const page=await threads.detail(threadId)
+  assert.deepEqual(page.messages[0].questions.map(q=>q.state),['answered','answered'])
+  assert.equal(page.messages[1].text,'回答 0\n回答 1')
+  assert.doesNotMatch(JSON.stringify(page),/send_user_message_question_reply|questionItemId/)
+  await assert.rejects(threads.answer(threadId,{messageId:'first/call_123',answers:['a','b'],requestId:randomUUID()}),{status:409})
+  const hidden={...ask,moderation:{display:{mode:'hide'}}}
+  assert.equal(threads.formatMessage(thread,{id:'t'},hidden).questions,undefined)
+  const literal='示例 '+raw
+  assert.equal(threads.formatMessage(thread,{id:'t'},{...reply,content:[{type:'text',text:literal}]}).text,literal)
+})
+
 test('concurrent retry, restart, content mismatch, scoped cancellation and native queue', async t => {
   const {threads,items,calls,dir,rpc,state} = fixture(t)
   const data=params()
@@ -127,7 +193,7 @@ test('ambiguous lost response never re-enqueues and can be reconciled by origina
 })
 
 test('Serve headers, origin, identity, pairing, method and API boundaries', async t => {
-  const {threads,state}=fixture(t)
+  const {threads,state,rpc}=fixture(t)
   const config={ name:'demo',host:'mac.demo.ts.net:7449', login:'user@test',
     devices:[{id:'phone',ips:['100.76.0.1']},{id:'mac',ips:['100.76.0.2']}] }
   const server=webServer(config,state,threads)
@@ -160,6 +226,15 @@ test('Serve headers, origin, identity, pairing, method and API boundaries', asyn
   assert.equal((await api('/api/threads',null,{...auth,'x-forwarded-for':'100.76.0.2'})).code,401)
   assert.equal((await api('/api/threads',null,auth)).code,200)
   assert.equal((await api('/api/threads/'+threadId+'/send',params(),auth)).code,200)
+  rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
+  rpc.recent=[{turnId:'turn',item:ask}]
+  const path='/api/threads/'+threadId+'/answer'
+  const answer={messageId:'turn/call_123',answers:['发布','测试'],requestId:randomUUID()}
+  assert.equal((await api(path,answer)).code,401)
+  assert.equal((await api(path,answer,{...auth,origin:'https://other.example'})).code,403)
+  assert.equal((await api(path,{...answer,method:'approve'},auth)).code,400)
+  assert.equal((await api(path,answer,auth)).code,200)
+  assert.equal((await api(path,answer,auth)).code,409)
   const opened=[]
   threads.open=(id,background)=>opened.push({id,background})
   assert.equal((await api('/api/threads/'+randomUUID()+'/open',{},auth)).code,404)
@@ -174,6 +249,8 @@ test('Serve headers, origin, identity, pairing, method and API boundaries', asyn
   assert.equal(html.code,200)
   assert.equal(html.headers['cache-control'],'no-store')
   assert.match(html.headers['content-security-policy'], /frame-ancestors 'none'/)
+  assert.equal(html.headers['permissions-policy'],'camera=(), microphone=(self), geolocation=()')
+  assert.match((await api('/api/session')).headers['permissions-policy'],/microphone=\(\)/)
 })
 
 test('SSE /api/events enforces auth, pushes updates immediately, revokes live streams, and caps connections', async t => {
@@ -325,7 +402,7 @@ test('thread media endpoint serves scoped images and files while blocking sensit
       if (method === 'thread/list') {
         return { data: [{ id: tid, source: 'vscode', cwd: dir, preview: 'hi', name: 'Media', updatedAt: 1, status: { type: 'idle' } }] }
       }
-      if (method === 'thread/queue/list') return { data: [] }
+      if (method === 'thread/queue/list' || method === 'thread/items/list') return { data: [] }
       if (method === 'thread/turns/list') {
         return {
           data: [{

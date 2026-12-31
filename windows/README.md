@@ -8,7 +8,7 @@
 
 电脑和手机应登录同一 Tailscale 账号。请启用 MagicDNS、私网 HTTPS 和 Serve。申请 HTTPS 证书时机器域名可能出现在公开的证书透明度日志中。电脑使用标签身份时无法自动核对同一账号，必须手动确认登记的手机和登录名。
 
-从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.9.4.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib`、`public`、`manager`、`plugins` 目录。脚本使用其中的共享核心模块与前端资源。
+从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.10.0.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib`、`public`、`manager`、`plugins` 目录。脚本使用其中的共享核心模块与前端资源。
 
 ## 首次安装
 
@@ -28,6 +28,12 @@ node tailscale-setup.mjs
 - 在 [本机配对管理页](http://127.0.0.1:17592/) 或 Codex 侧栏扫码。iPhone 连接 Tailscale 后打开网址并请求配对。请在两端核对六位数字，一致时再在电脑上允许。每个浏览器分别授权。
 - 重新登录后会自动启动（`prepare.ps1` 默认在当前用户的「启动」文件夹创建 `Codex Relay.lnk`，如需跳过可加 `-NoAutoStart`）。也可随时在运行目录用 `node control.mjs autostart on|off|status` 开关或查看自启动状态，用 `node control.mjs start` 或 `.\start.ps1 -Open` 立即启动。
 
+## 在手机上听写和回答问题
+
+升级后请刷新 iPhone 上已打开的 Relay 页面。点聊天框或题卡旁的麦克风开始中文听写，点「完成」后可以改字，点「取消」恢复原文。浏览器或系统可能在线处理语音。Relay 只在你发送或提交时接收文字。若语音识别不可用，可以用 [iPhone 键盘听写](https://support.apple.com/zh-cn/guide/iphone/-iph2c0651d2/ios)。
+
+最近会话里的 Codex 异步提问支持点选、补充文字或直接自填。所有待答题填完后点「提交回答」。看到「已排队」时请等待电脑接收，避免重复提交。命令、文件和系统权限审批仍在电脑端处理。
+
 ## 编辑已配对设备
 
 在「已配对设备」中找到对应的浏览器，点「编辑」即可修改显示名称和授权有效期。名称留空可恢复原名，原始设备身份不会改变。只改名时选择「保持不变」即可保留原来的到期时间。
@@ -40,7 +46,7 @@ node tailscale-setup.mjs
 
 从 v1.8.1 起，服务恢复后，侧栏和本机管理页会自动加载新版界面。编辑设备或确认解除配对时会等操作结束再切换。也可以点右上角「刷新」重新加载界面和配对状态。从更早版本升级时，已打开的旧页面需要重新打开一次。
 
-v1.6.0 及更早版本请手动执行以下命令。打开新版解压目录下的 `windows` 文件夹，确认已有 `relay-local` 市场指向当前安装。先关闭以旧版运行目录为工作目录的终端。v1.7.0 及以上版本可直接一键升级至 v1.9.4。
+v1.6.0 及更早版本请手动执行以下命令。打开新版解压目录下的 `windows` 文件夹，确认已有 `relay-local` 市场指向当前安装。先关闭以旧版运行目录为工作目录的终端。v1.7.0 及以上版本可直接一键升级至 v1.10.0。
 
 ```powershell
 $app = Join-Path $env:LOCALAPPDATA 'CodexRelay\app'

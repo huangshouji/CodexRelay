@@ -20,6 +20,7 @@ function createStubDom() {
       className: '',
       hidden: false,
       disabled: false,
+      isConnected: true,
       value: '',
       textContent: '',
       title: '',
@@ -42,6 +43,8 @@ function createStubDom() {
       addEventListener() {},
       removeEventListener() {},
       querySelector: () => null,
+      querySelectorAll: name => findAll(node, item => item.tag === name),
+      setSelectionRange(a, b) { node.selectionStart = a; node.selectionEnd = b },
       append: (...items) => {
         for (const item of items) {
           children.push(typeof item === 'string' ? { tag: '#text', textContent: item } : item)
@@ -80,7 +83,7 @@ function createStubDom() {
   return { doc, get }
 }
 
-function loadApp() {
+function loadApp(setup) {
   const { doc, get } = createStubDom()
   const context = {
     document: doc,
@@ -104,7 +107,9 @@ function loadApp() {
     addEventListener() {},
     confirm: () => true
   }
-  runInNewContext(script + '\n;globalThis.__test = { richText, safeHref, showFilter, projectKey, buildGroups, formatTime, isPinned }', context)
+  setup?.(context)
+  const source = setup ? script.replace(/\nboot\(\)\s*$/,'\ncurrent = { id:"demo", ready:true, draftKey:"draft", path:"threads/demo" }') : script
+  runInNewContext(source + '\n;globalThis.__test = { richText, safeHref, showFilter, projectKey, buildGroups, formatTime, isPinned, questionCard, cancelVoice }', context)
   return { ...context.__test, get }
 }
 
@@ -134,6 +139,128 @@ test('public/index.html complies with strict CSP and provides every DOM ID refer
   const referencedIds = [...new Set([...script.matchAll(/\$\('([^']+)'\)/g)].map(m => m[1]))]
   const missing = referencedIds.filter(id => !htmlIds.has(id))
   assert.deepEqual(missing, [], 'Missing IDs in index.html: ' + missing.join(', '))
+})
+
+test('iPhone speech preview replaces the selected range, waits for final results and never sends',async () => {
+  let engine, stored, calls=0
+  const {get}=loadApp(ctx=>{
+    ctx.window.isSecureContext=true
+    ctx.window.webkitSpeechRecognition=class {
+      constructor(){engine=this}
+      start(){this.onstart()}
+      stop(){this.stopped=true}
+      abort(){}
+    }
+    ctx.localStorage.setItem=(_,text)=>{stored=JSON.parse(text)}
+    ctx.fetch=()=>{calls++}
+  })
+  const draft=get('draft')
+  draft.value='请修改这里。'
+  draft.setSelectionRange(3,5)
+  const starting=get('voice').onclick()
+  assert.equal(engine,undefined)
+  get('confirm-ok').onclick()
+  await starting
+  assert.equal(engine.lang,'zh-CN')
+  engine.onresult({results:[[{transcript:'按钮'}]]})
+  assert.equal(draft.value,'请修改按钮。')
+  assert.equal(stored,undefined)
+  assert.equal(get('send').disabled,true)
+  await get('voice').onclick()
+  assert.ok(engine.stopped)
+  engine.onresult({results:[[{transcript:'按钮'}],[{transcript:'颜色'}]]})
+  engine.onend()
+  assert.equal(draft.value,'请修改按钮颜色。')
+  assert.equal(stored,draft.value)
+  assert.equal(draft.readOnly,false)
+  assert.equal(get('send').disabled,false)
+  assert.equal(calls,0)
+})
+
+test('unsupported speech, cancellation, permission errors and late results preserve the draft', async () => {
+  let ctx,engine
+  const {get,cancelVoice}=loadApp(c=>{ctx=c})
+  const draft=get('draft')
+  draft.value='原始草稿'
+  await get('voice').onclick()
+  assert.match(get('toast').textContent,/键盘/)
+  ctx.window.isSecureContext=true
+  ctx.window.SpeechRecognition=class {
+    constructor(){engine=this}
+    start(){this.onstart()}
+    abort(){this.aborted=true}
+  }
+  const starting=get('voice').onclick()
+  get('confirm-ok').onclick()
+  await starting
+  engine.onresult({results:[[{transcript:'临时'}]]})
+  cancelVoice()
+  assert.ok(engine.aborted)
+  engine.onresult({results:[[{transcript:'迟到'}]]})
+  engine.onend()
+  assert.equal(draft.value,'原始草稿')
+  await get('voice').onclick()
+  engine.onerror({error:'not-allowed'})
+  assert.match(get('toast').textContent,/允许麦克风/)
+  assert.equal(draft.value,'原始草稿')
+  assert.equal(get('voice-bar').hidden,true)
+})
+
+test('dictation into a question enables submit and restores the separate message draft',async () => {
+  let engine
+  const {get,questionCard}=loadApp(ctx=>{
+    ctx.window.isSecureContext=true
+    ctx.window.SpeechRecognition=class {
+      constructor(){engine=this}
+      start(){this.onstart()}
+      stop(){this.onend()}
+      abort(){}
+    }
+  })
+  get('draft').value='保留的草稿'
+  const card=questionCard({id:'item',questions:[{title:'说明',state:'pending',options:[]}]})
+  const [mic]=findAll(card,n=>n.className==='tool mic')
+  const [submit]=findAll(card,n=>n.type==='submit')
+  const started=mic.onclick()
+  get('confirm-ok').onclick()
+  await started
+  engine.onresult({results:[[{transcript:'题卡回答'}]]})
+  assert.equal(submit.disabled,true)
+  get('voice-done').onclick()
+  assert.equal(findAll(card,n=>n.tag==='textarea')[0].value,'题卡回答')
+  assert.equal(submit.disabled,false)
+  assert.equal(get('draft').value,'保留的草稿')
+  assert.equal(get('send').disabled,false)
+})
+
+test('question cards require explicit selection or text for each question and submit only once',async () => {
+  const calls=[]
+  const {questionCard}=loadApp(ctx=>{
+    ctx.crypto={randomUUID:()=> 'request'}
+    ctx.fetch=async (url,{body})=>{
+      if (body) calls.push([url,JSON.parse(body)])
+      return {status:200,ok:true,json:async()=>({queued:true})}
+    }
+  })
+  const questions=[{title:'选一个',state:'pending',options:['甲','乙']},{title:'建议',state:'pending',options:[]}]
+  const card=questionCard({id:'item',questions})
+  const [choice]=findAll(card,n=>n.className==='answer-option')
+  const [submit]=findAll(card,n=>n.type==='submit')
+  const fields=findAll(card,n=>n.tag==='textarea')
+  assert.ok(submit.disabled)
+  choice.onclick()
+  assert.ok(submit.disabled)
+  assert.equal(choice.getAttribute('aria-pressed'),'true')
+  fields[0].value='备注'
+  fields[1].value='补充'
+  fields[1].oninput()
+  assert.equal(submit.disabled,false)
+  assert.equal(calls.length,0)
+  await Promise.all([1,2].map(()=>card.onsubmit({preventDefault(){}})))
+  assert.deepEqual(calls,[['/api/threads/demo/answer',{messageId:'item',answers:['甲\n备注','补充'],requestId:'request'}]])
+  const answered=questionCard({id:'item',questions:[{title:'建议',state:'answered'}]})
+  assert.equal(findAll(answered,n=>n.tag==='button').length,0)
+  assert.match(textOf(answered),/已回答/)
 })
 
 test('richText renders headings, lists, blockquotes, tables, rules, code blocks, and safe links', () => {

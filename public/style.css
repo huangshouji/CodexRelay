@@ -231,6 +231,26 @@ dialog .toolbar { padding: 0; margin-right: -10px }
 .sender,.code-bar,.actions { gap: 7px; font-size: 13px; font-weight: 600; color: var(--sub) }
 .sender { margin-bottom: 6px }
 .sender img { width: 21px; height: 21px }
+.question-card { border: 1px solid var(--line); border-radius: 18px; background: var(--soft); padding: 13px 15px; line-height: 1.5 }
+.question-card.pending { background: var(--paper); border-color: var(--accent); box-shadow: 0 3px 14px #00000008 }
+.question-card fieldset { min-width: 0; border: 0; margin: 0; padding: 0 }
+.question-card fieldset + fieldset { margin-top: 18px }
+.question-label { font-size: 13px; color: var(--accent); font-weight: 600; padding: 0 }
+.question-title { margin-top: 5px; font-weight: 550; white-space: pre-wrap }
+.answer-option,.answer-custom,.answer-actions { display: flex; align-items: center; gap: 10px; margin-top: 10px }
+.answer-option,.answer-custom { width: 100%; min-height: 44px; border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; text-align: left }
+.answer-option { justify-content: space-between }
+.answer-option .icon { visibility: hidden; stroke-width: 2.4 }
+.answer-option[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); border-color: currentColor }
+.answer-option[aria-pressed="true"] .icon { visibility: visible }
+.answer-custom { padding: 5px 4px 5px 12px; background: var(--soft); gap: 3px }
+.answer-custom:focus-within { border-color: var(--accent) }
+.answer-custom textarea { resize: vertical; flex: 1; line-height: 1.4; padding: 4px 0; max-height: 28dvh }
+.answer-actions { justify-content: flex-end; margin-top: 12px }
+.answer-notice { font-size: 13px; color: var(--sub); margin-right: auto }
+.answer-send,.jump-question { padding: 9px 16px; min-height: 42px; border-radius: 22px; font-size: 15px; font-weight: 600 }
+.answer-send { flex: none; background: #087762; color: white }
+.jump-question { color: var(--accent); background: var(--accent-bg); margin-bottom: 12px }
 .copy { color: var(--dim); margin: 0 -3px 0 auto; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 9px; line-height: 1; transition: color .15s ease }
 .copy.copied { color: var(--accent) }
 .copy .icon { width: 16px; height: 16px }
@@ -309,6 +329,17 @@ dialog .toolbar { padding: 0; margin-right: -10px }
 footer { padding: 10px var(--right) var(--bottom) var(--left) }
 html.keyboard footer { padding-bottom: 8px }
 #composer { gap: 8px; padding: 7px 8px 7px 16px; background: var(--soft); align-items: flex-end; border-radius: 25px; border: 1px solid var(--line) }
+.mic { color: var(--sub); margin-block: -4px }
+#composer .mic { margin-inline: -4px }
+.mic[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent) }
+.mic[aria-pressed="true"]:hover { background: var(--accent-bg) }
+#voice-bar { display: flex; align-items: center; justify-content: space-between; padding: 0 6px 4px; font-size: 14px }
+#voice-state { color: var(--accent); display: flex; align-items: center; gap: 9px }
+#voice-state:before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--dot); animation: listening 1.4s ease-in-out infinite }
+@keyframes listening { 50% { box-shadow: 0 0 0 5px var(--accent-bg) } }
+#voice-cancel,#voice-done { min-width: 48px; min-height: 44px }
+#voice-cancel { color: var(--sub); margin-left: auto }
+#voice-done { color: var(--accent); font-weight: 600 }
 #draft { display: block; flex: 1; resize: none; line-height: 24px; padding: 6px 0; height: 36px; max-height: min(160px,30dvh); caret-color: var(--accent) }
 #send { background: #087762; color: #fff; width: 36px; height: 36px }
 #send .icon { stroke-width: 2.6 }

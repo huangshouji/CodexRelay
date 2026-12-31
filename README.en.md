@@ -20,7 +20,11 @@ npm run status
 ```
 
 3. Select **配对管理** in the desktop sidebar if available, or visit [the local manager](http://127.0.0.1:17592/) on the Mac. Open Tailscale on your iPhone, scan the QR code and tap **请求配对**. Verify that both six-digit numbers match before selecting **允许配对** on the Mac. For a Home Screen install, add the page to your Home Screen before pairing and start the request from that icon.
-4. Keep your Mac awake, online and signed in. Use the phone to continue an existing thread. Approvals and file review remain on the Mac.
+4. Keep your Mac awake, online and signed in. Use the phone to continue an existing thread. Command and file permissions and file review remain on the Mac.
+
+Refresh any phone tabs left open during an upgrade. Tap the microphone next to a message or question to dictate in Mandarin. Tap **完成** to edit the transcript or **取消** to restore the original text. Your browser or operating system may process speech online. Relay receives only the text you submit. Use [iPhone keyboard dictation](https://support.apple.com/guide/iphone/iph2c0651d2/ios) if browser recognition is unavailable.
+
+For recent structured questions, choose an option, add a note or enter your own answer. Tap **提交回答** after filling in the group. **已排队** means the reply is waiting in the desktop queue. **已回答** means it appears in the thread. Relay checks the latest 100 events across the newest 20 turns, extending to 300 events for long turns. Use the computer for older questions.
 
 Installation starts a login agent, registers a local plugin, and adds a tailnet-only HTTPS listener on port 7449. Never share the management port (17592) or expose the service via Funnel. The CLI uses experimental queue methods. The preflight checks for these methods. Use `RELAY_CODEX` and `RELAY_TAILSCALE` to select specific executable paths if needed.
 
