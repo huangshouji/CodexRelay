@@ -1,0 +1,157 @@
+'use strict'
+const $ = id => document.getElementById(id)
+const el = (kind, cls, text) => {
+  const n = document.createElement(kind)
+  if (cls) n.className = cls
+  if (text) n.textContent = text
+  return n
+}
+const symbol = name => {
+  const ns = 'http://www.w3.org/2000/svg'
+  const icon = document.createElementNS(ns, 'svg')
+  const use = document.createElementNS(ns, 'use')
+  use.setAttribute('href', '#' + name)
+  icon.classList.add('icon')
+  icon.append(use)
+  return icon
+}
+let address, tick, lastView, inFlight = false, seq = 0
+let decisions = new Set()
+function toast(text) {
+  clearTimeout(tick)
+  $('toast').textContent = text
+  $('toast').hidden = false
+  tick = setTimeout(() => { $('toast').hidden = true }, 3000)
+}
+
+async function api(path, body) {
+  if (typeof relaySidebarRequest === 'function') return relaySidebarRequest(path, body)
+  const r = await fetch('/' + path, {
+    method: body ? 'POST' : 'GET', credentials:'omit', redirect:'error', cache:'no-store',
+    headers:{ 'X-Relay-Manager':'1', 'Content-Type':'application/json' },
+    signal:AbortSignal.timeout(10000), body:body ? JSON.stringify(body) : undefined
+  })
+  const result = await r.json()
+  if (!r.ok) throw new Error(result.error || '请求失败')
+  return result
+}
+
+function device(data, label, detail) {
+  const row = el('div','device')
+  const badge = el('div','badge')
+  badge.append(symbol(data.phone ? 'phone' : 'mac'))
+  const info = el('div','info')
+  info.append(el('strong','',label), el('span','detail',detail))
+  row.append(badge,info)
+  return row
+}
+function date(ms) {
+  return new Date(ms).toLocaleString('zh-CN',{ month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit', hour12:false })
+}
+function action(label, cls, fn) {
+  const button = el('button',cls,label)
+  button.onclick = fn
+  return button
+}
+async function change(path, id, success) {
+  if (decisions.has(id)) return
+  decisions.add(id)
+  seq++
+  try {
+    await api(path,{ id })
+    toast(success)
+  } catch (e) { toast(e.message || '操作失败，请重新检查状态') }
+  finally { decisions.delete(id); refresh(true) }
+}
+function confirmRemove(s) {
+  const dialog = $('confirm')
+  $('dialog-title').textContent = s ? '解除这个配对？' : '解除所有配对？'
+  $('dialog-body').textContent = (s ? s.name + ' 的' + s.client + '将失去访问权限。'
+    : '所有设备将失去访问权限，待确认的请求和备用配对码也会失效。') + '已提交的任务会继续运行。'
+  $('no').onclick = () => dialog.close()
+  $('yes').onclick = () => {
+    dialog.close()
+    change(s ? 'remove' : 'revoke-all', s?.id ?? 'all', s ? '已解除配对' : '已解除全部配对')
+  }
+  dialog.showModal()
+  $('no').focus()
+}
+function countdown() {
+  document.querySelectorAll('time[data-until]').forEach(node => {
+    const left = Math.max(0,Math.ceil((Number(node.dataset.until) - Date.now())/1000))
+    node.textContent = left ? Math.floor(left/60) + ' 分 ' + left%60 + ' 秒后失效' : '请求已过期'
+    if (!left) node.closest('.request').querySelector('.approve').disabled = true
+  })
+}
+function renderRequest(r) {
+  const row = el('section','panel request')
+  const title = device(r, r.name + ' 请求配对', r.client)
+  const time = el('time')
+  time.dataset.until = r.expires
+  title.querySelector('.detail').append(time)
+  const buttons = el('div','buttons')
+  buttons.append(action('拒绝','',()=>change('reject',r.id,'已拒绝请求')),
+    action('允许配对','approve',()=>change('approve',r.id,'已允许配对')))
+  row.append(title, el('div','number',r.number.slice(0,3)+' '+r.number.slice(3)),
+    el('p','','请核对手机上的数字。仅在两端一致时允许配对。'), buttons)
+  return row
+}
+function render(data) {
+  const {sessions,requests,phones,online} = data
+  $('network').className = online ? 'online' : 'off'
+  $('network').textContent = online ? 'Tailscale 在线' : online === null ? '状态未知' : '私网未连接'
+  $('host').textContent = data.name
+  address = data.address
+  $('copy').disabled = false
+  const message = !online ? '请检查 Mac 的 Tailscale 连接和 HTTPS 转发。'
+    : !phones.length ? '没有找到 iPhone。请先将手机连接至同一 Tailscale 账号，再更新 Relay 的设备列表。'
+    : phones.every(p=>p.online === false) ? 'iPhone 暂时离线，请先在手机上连接 Tailscale。' : ''
+  $('error').textContent = message
+  $('error').hidden = !message
+  const view = JSON.stringify([sessions,requests,phones])
+  if (lastView === view) return
+  lastView = view
+  $('requests').replaceChildren(...requests.map(renderRequest))
+  $('count').textContent = sessions.length
+  $('all').hidden = sessions.length < 2
+  $('all').onclick = () => confirmRemove(null)
+  const rows = sessions.map(s => {
+    const label = s.name + ' · ' + s.client
+    const detail = (s.seen ? '上次使用 ' + date(s.seen) : '授权于 ' + date(s.created)) + ' · 到期 ' + date(s.expires)
+    const row = device(s,label,detail)
+    const remove = action('解除','remove',()=>confirmRemove(s))
+    remove.setAttribute('aria-label','解除 ' + label + ' 的配对')
+    row.append(remove)
+    return row
+  })
+  if (!rows.length) rows.push(device({phone:true},'暂无已配对设备',requests.length ? '请先核对上方的请求' : '配对完成后可在这里管理授权'))
+  $('sessions').replaceChildren(...rows)
+  countdown()
+}
+
+async function refresh(force = false) {
+  if (!force && (document.hidden || inFlight || decisions.size)) return
+  const n = ++seq
+  inFlight = true
+  try {
+    const data = await api('status')
+    if (n === seq) render(data)
+  } catch (e) {
+    if (n !== seq) return
+    $('network').textContent = '连接中断'
+    $('network').className = 'off'
+    $('error').hidden = false
+    $('error').textContent = '暂时无法读取配对状态，请确认本机 Relay 服务正在运行。'
+    $('requests').replaceChildren()
+    lastView = null
+  } finally { if (n === seq) inFlight = false }
+}
+$('refresh').onclick = () => refresh(true)
+$('copy').onclick = async () => {
+  try { await navigator.clipboard.writeText(address); toast('已复制手机网址') }
+  catch { toast(address) }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true) })
+setInterval(refresh, 2000)
+setInterval(countdown, 1000)
+refresh(true)

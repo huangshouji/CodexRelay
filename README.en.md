@@ -1,0 +1,27 @@
+# Codex Relay
+
+[简体中文](README.md) · [Releases](https://github.com/huangshouji/CodexRelay/releases/latest) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+Continue a Codex conversation from your iPhone while the original workspace and execution stay on your Mac. Browse threads, read recent turns, queue text, cancel a pending Relay message, or reopen the thread on the Mac. The interface is in Simplified Chinese.
+
+This independent community project includes a desktop plugin, a per-user macOS service and a Safari client. Each user runs their own instance. Pair only devices you control. **A paired browser can read local conversations and submit work under the permissions of those conversations.**
+
+## Quick start
+
+1. Sign in to the ChatGPT or Codex desktop app on macOS. Install Node.js 22+, Swift via Xcode or Command Line Tools, and the Tailscale CLI. Use the same Tailscale account on both untagged devices. Enable [MagicDNS and HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates) and allow [Serve](https://tailscale.com/docs/features/tailscale-serve). Certificate issuance makes the machine's full DNS name visible in public certificate transparency logs.
+2. Download the versioned ZIP and SHA256SUMS from the release page. Verify with `shasum -a 256 -c SHA256SUMS`, extract the ZIP, review the code and run these commands from the extracted directory as your normal login user.
+
+```sh
+npm run doctor
+node install.mjs
+npm run status
+```
+
+3. Select **配对管理** in the desktop sidebar if available, or visit [the local manager](http://127.0.0.1:17592/) on the Mac. Open Tailscale on your iPhone, scan the QR code and tap **请求配对**. Verify that both six-digit numbers match before selecting **允许配对** on the Mac. For a Home Screen install, add the page to your Home Screen before pairing and start the request from that icon.
+4. Keep your Mac awake, online and signed in. Use the phone to continue an existing thread. Approvals and file review remain on the Mac.
+
+Installation starts a login agent, registers a local plugin, and adds a tailnet-only HTTPS listener on port 7449. Never share the management port (17592) or expose the service via Funnel. The CLI uses experimental queue methods. The preflight checks for these methods. Use `RELAY_CODEX` and `RELAY_TAILSCALE` to select specific executable paths if needed.
+
+For upgrades, read the changelog and rerun the installer from the new release. It restarts the service and preserves valid pairings for the same account, host and device. Uninstalling with `node install.mjs remove` invalidates authorizations. Clear site data separately on the phone.
+
+Run `npm run check` for local development. No npm runtime packages are required. See [MIT](LICENSE) for licensing. This project is independent of OpenAI and Tailscale.
