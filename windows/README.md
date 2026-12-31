@@ -8,7 +8,7 @@
 
 电脑和手机应登录同一 Tailscale 账号。请启用 MagicDNS、私网 HTTPS 和 Serve。申请 HTTPS 证书时机器域名可能出现在公开的证书透明度日志中。电脑使用标签身份时无法自动核对同一账号，必须手动确认登记的手机和登录名。
 
-从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.7.0.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib` 目录。脚本使用其中的公共版本检查模块。
+从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.8.0.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib` 目录。脚本使用其中的公共版本检查模块。
 
 ## 首次安装
 
@@ -25,14 +25,20 @@ node tailscale-setup.mjs
 
 - `-Check` 仅检查依赖。安装脚本会在 `%LOCALAPPDATA%\CodexRelay` 创建受权限保护的运行目录。若已有同名市场或已有安装，请使用下面的更新流程。
 - 选择自己的无标签 iPhone，核对账号后输入 `ON`。脚本只在端口 7449 空闲时创建专用 Serve 转发。不要启用 Funnel，也不要转发本机的管理端口。若取消设置，手机端保持关闭。
-- 在 [本机配对管理页](http://127.0.0.1:17592/) 或 Codex 侧栏扫码。iPhone 连接 Tailscale 后打开网址并请求配对。请在两端核对六位数字，一致时再在电脑上允许。每个浏览器分别授权，有效期 30 天。
+- 在 [本机配对管理页](http://127.0.0.1:17592/) 或 Codex 侧栏扫码。iPhone 连接 Tailscale 后打开网址并请求配对。请在两端核对六位数字，一致时再在电脑上允许。每个浏览器分别授权。
 - 重新登录后可在运行目录再次执行 `.\start.ps1 -Open`。脚本不会自动添加登录项。
+
+## 编辑已配对设备
+
+在「已配对设备」中找到对应的浏览器，点「编辑」即可修改显示名称和授权有效期。名称留空可恢复原名，原始设备身份不会改变。只改名时选择「保持不变」即可保留原来的到期时间。
+
+新配对默认有效 30 天。可从保存时起设置 1、7、30、90、180 或 365 天，也可按电脑本地时间指定到期日期和时刻。选择「永不过期」并确认后，该配对不再自动到期，仍可改回限时或随时解除。已过期或已解除的设备必须重新配对。同一部手机的 Safari 与主屏幕授权可分别管理。
 
 ## 软件更新
 
 从 v1.7.0 起，在本机管理页或 Codex 侧栏点「检查更新」。有新正式版时会显示版本号和该版本的 GitHub 发布说明。处理完待确认的配对请求后点「一键升级」。程序校验发行包并在独立目录准备新版，随后短暂重启服务。插件注册或启动失败时会尝试恢复旧版。请等待完成，再重新打开管理页。手机无权发起更新。
 
-旧版首次升级到 v1.7.0 请手动执行以下命令。打开新版解压目录下的 `windows` 文件夹，确认已有 `relay-local` 市场指向当前安装。先关闭以旧版运行目录为工作目录的终端。
+v1.6.0 及更早版本请手动执行以下命令。打开新版解压目录下的 `windows` 文件夹，确认已有 `relay-local` 市场指向当前安装。先关闭以旧版运行目录为工作目录的终端。
 
 ```powershell
 $app = Join-Path $env:LOCALAPPDATA 'CodexRelay\app'

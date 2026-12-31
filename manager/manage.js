@@ -63,10 +63,86 @@ async function change(path, id, success) {
   } catch (e) { toast(e.message || '操作失败，请重新检查状态') }
   finally { decisions.delete(id); refresh(true) }
 }
+function formatExpiry(ms) {
+  return ms === null ? '永不过期' : new Date(ms).toLocaleString('zh-CN',{
+    year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false
+  }) + ' 到期'
+}
+function localMinute(ms) {
+  const d = new Date(ms)
+  return new Date(ms - d.getTimezoneOffset()*60000).toISOString().slice(0,16)
+}
+function editDevice(s) {
+  const dialog = $('editor'), form = $('device-form'), input = $('device-name')
+  const term = $('validity'), custom = $('expires-at'), hint = $('expiry-help')
+  const save = $('save-edit'), error = $('edit-error')
+  const original = s.alias || ''
+  $('device-source').textContent = s.name + ' · ' + s.client
+  input.value = original
+  input.placeholder = s.name
+  term.value = 'keep'
+  custom.value = localMinute(s.expires && s.expires > Date.now()+60000 ? s.expires : Date.now()+30*86400000)
+  custom.min = localMinute(Date.now()+60000)
+  custom.max = '9999-12-31T23:59'
+  const busy = value => {
+    save.disabled = input.disabled = term.disabled = $('cancel-edit').disabled = value
+    custom.disabled = value || term.value !== 'custom'
+  }
+  function preview() {
+    const value = term.value
+    custom.hidden = custom.disabled = value !== 'custom'
+    custom.required = !custom.hidden
+    hint.className = value === 'never' ? 'warn' : ''
+    save.textContent = value === 'never' && s.expires !== null ? '确认永不过期' : '保存'
+    save.disabled = value === 'keep' && input.value.trim() === original
+    error.hidden = true
+    if (value === 'keep') hint.textContent = '当前授权' + (s.expires === null ? '永不过期' : '于 ' + formatExpiry(s.expires))
+    else if (value === 'never') hint.textContent = '请仅为自己的设备启用。解除配对可随时收回访问权限。'
+    else if (value === 'custom') hint.textContent = '按本机所在时区选择未来的日期和时间。'
+    else hint.textContent = '从保存时起计算，预计 ' + formatExpiry(Date.now()+parseInt(value,10)*86400000)
+  }
+  busy(false)
+  preview()
+  term.onchange = input.oninput = custom.oninput = preview
+  dialog.oncancel = event => { if (decisions.has(s.id)) event.preventDefault() }
+  $('cancel-edit').onclick = () => dialog.close()
+  form.onsubmit = async event => {
+    event.preventDefault()
+    if (decisions.has(s.id) || save.disabled) return
+    let validity = term.value
+    if (validity === 'custom') {
+      const ms = new Date(custom.value).getTime()
+      if (!Number.isFinite(ms) || ms <= Date.now() || localMinute(ms) !== custom.value) {
+        error.textContent = '请选择有效的未来时间。'
+        error.hidden = false
+        return
+      }
+      validity = new Date(ms).toISOString()
+    }
+    decisions.add(s.id)
+    seq++
+    busy(true)
+    try {
+      await api('edit',{id:s.id,revision:s.revision,alias:input.value.trim(),validity})
+      dialog.close()
+      toast('配对设置已保存')
+    } catch (e) {
+      error.textContent = e.message || '保存失败，请重试。'
+      error.hidden = false
+    } finally {
+      busy(false)
+      decisions.delete(s.id)
+      refresh(true)
+    }
+  }
+  dialog.showModal()
+  input.focus()
+  input.select()
+}
 function confirmRemove(s) {
   const dialog = $('confirm')
   $('dialog-title').textContent = s ? '解除这个配对？' : '解除所有配对？'
-  $('dialog-body').textContent = (s ? s.name + ' 的' + s.client + '将失去访问权限。'
+  $('dialog-body').textContent = (s ? (s.alias || s.name) + ' · ' + s.client + ' 将失去访问权限。'
     : '所有设备将失去访问权限，待确认的请求和备用配对码也会失效。') + '已提交的任务会继续运行。'
   $('no').onclick = () => dialog.close()
   $('yes').onclick = () => {
@@ -186,12 +262,16 @@ function render(data) {
   $('all').hidden = sessions.length < 2
   $('all').onclick = () => confirmRemove(null)
   const rows = sessions.map(s => {
-    const label = s.name + ' · ' + s.client
-    const detail = (s.seen ? '上次使用 ' + date(s.seen) : '授权于 ' + date(s.created)) + ' · 到期 ' + date(s.expires)
+    const label = (s.alias || s.name) + ' · ' + s.client
+    const detail = (s.seen ? '上次使用 ' + date(s.seen) : '授权于 ' + date(s.created)) + ' · ' + formatExpiry(s.expires)
     const row = device(s,label,detail)
+    const edit = action('编辑','edit',()=>editDevice(s))
+    edit.setAttribute('aria-label','编辑 ' + label + ' 的名称和授权有效期')
     const remove = action('解除','remove',()=>confirmRemove(s))
     remove.setAttribute('aria-label','解除 ' + label + ' 的配对')
-    row.append(remove)
+    const buttons = el('div','session-actions')
+    buttons.append(edit,remove)
+    row.append(buttons)
     return row
   })
   if (!rows.length) rows.push(device({phone:true},'暂无已配对设备',requests.length ? '请先核对上方的请求' : '配对完成后可在这里管理授权'))

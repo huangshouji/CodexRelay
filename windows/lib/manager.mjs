@@ -1,7 +1,7 @@
 import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { verify as sameUser } from './verify.mjs'
-import { RelayError } from './state.mjs'
+import { RelayError, noExpiry } from './state.mjs'
 import { json, parseBody } from './http.mjs'
 import { createUpdater } from './updates.mjs'
 
@@ -57,7 +57,8 @@ export function managerServer(config, state, {verify=sameUser, network, stop, co
           })),
           sessions: state.data.sessions.map(s => ({
             ...device(s.device), id: s.id, client: s.client || '浏览器',
-            expires: s.expires, created: s.created, seen: s.seen
+            alias: s.alias || '', revision: s.revision ?? 0,
+            expires: s.expires === noExpiry ? null : s.expires, created: s.created, seen: s.seen
           }))
         })
       }
@@ -77,6 +78,8 @@ export function managerServer(config, state, {verify=sameUser, network, stop, co
       }
       if (route === '/approve' || route === '/reject') {
         state.decide(id, route === '/approve')
+      } else if (route === '/edit') {
+        state.editSession(body)
       } else if (route === '/remove') {
         const match = state.data.sessions.find(s => s.id === id)
         if (!match) throw new RelayError(409, '此授权已失效。')

@@ -60,9 +60,12 @@ const relaySidebarRequest = (() => {
     await ready
     const read = path === 'status'
     if (!read && !confirmation) throw disconnected()
+    const edit = path === 'edit'
     const result = await rpc('tools/call', {
-      name: read ? 'pairing_status' : path.startsWith('update/') ? 'relay_update' : 'pairing_action',
-      arguments: read ? {} : {action:path, id:body.id, confirmation}
+      name: read ? 'pairing_status' : edit ? 'pairing_edit' : path.startsWith('update/') ? 'relay_update' : 'pairing_action',
+      arguments: read ? {} : edit
+        ? {id:body.id, revision:body.revision, alias:body.alias, validity:body.validity, confirmation}
+        : {action:path, id:body.id, confirmation}
     }, read ? 12000 : 65000)
     if (result?.isError || !result?._meta?.relay) throw new Error('操作未完成，请刷新并检查配对状态。')
     if (read) confirmation = result._meta.confirmation

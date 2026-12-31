@@ -95,3 +95,72 @@ test('grants from the previous version are individually removable with their tok
   s.logout(previous)
   assert.equal(s.authenticate('Bearer '+token,phone),null)
 })
+
+test('editing is per pairing, persistent and independent of the device identity',async t=>{
+  const state=fixture(t)
+  const manager=await serving(t,managerServer(config,state,{network,verify:async()=>true}))
+  const bearer='Bearer '+state.pair(state.newPin(),phone,'Safari')
+  const other='Bearer '+state.pair(state.newPin(),phone,'App')
+  const view=async()=> (await (await manager('/status')).json()).sessions
+  const [before,second]=await view()
+  assert.equal(before.expires-before.created,30*day)
+  const edit={id:before.id,alias:'  随身手机 📱 ',revision:0,validity:'keep'}
+  assert.equal((await manager('/edit',edit)).status,200)
+  const [named,untouched]=await view()
+  assert.equal(named.alias,'随身手机 📱')
+  assert.equal(named.name,before.name)
+  assert.equal(named.expires,before.expires)
+  assert.equal(named.revision,1)
+  assert.deepEqual(untouched,second)
+  assert.equal((await manager('/edit',edit)).status,409)
+  assert.equal((await manager('/edit',{...edit,revision:1,validity:'never'})).status,200)
+  assert.equal((await view())[0].expires,null)
+  const restarted=new State(join(state.file,'..'))
+  assert.equal(restarted.authenticate(bearer,mac),null)
+  assert.equal(restarted.authenticate(bearer,phone).alias,named.alias)
+  assert.ok(restarted.authenticate(other,phone))
+  const active=restarted.authenticate(bearer,phone)
+  restarted.logout(active)
+  assert.equal(restarted.authenticate(bearer,phone),null)
+  assert.ok(restarted.authenticate(other,phone))
+  assert.throws(()=>restarted.editSession({...edit,revision:2,validity:'never'}),{status:409})
+})
+
+test('permanent and timed grants can be changed back, but expired grants stay closed',t=>{
+  const state=fixture(t)
+  const header='Bearer '+state.pair(state.newPin(),phone)
+  const s=state.authenticate(header,phone)
+  const edit=(validity,alias='')=>state.editSession({id:s.id,revision:s.revision||0,alias,validity})
+  edit('never','个人手机')
+  assert.equal(state.authenticate(header,phone),s)
+  for (const days of [1,7,30,90,180,365]) {
+    const start=Date.now()
+    edit(days+'d')
+    assert.ok(s.expires>=start+days*day && s.expires<=Date.now()+days*day)
+    assert.equal(s.alias,'')
+  }
+  const target=Date.now()+day*2
+  edit(new Date(target).toISOString())
+  assert.equal(s.expires,target)
+  s.expires=Date.now()-1
+  assert.equal(state.authenticate(header,phone),null)
+  assert.throws(()=>edit('never'),{status:409})
+  assert.equal(state.data.sessions.length,0)
+})
+
+test('local edits validate origin, fields, time and persistence before changing access',async t=>{
+  const state=fixture(t)
+  const manager=await serving(t,managerServer(config,state,{network,verify:async()=>true}))
+  state.pair(state.newPin(),phone)
+  const snapshot=structuredClone(state.data.sessions)
+  const edit={id:snapshot[0].id,alias:'测试',revision:0,validity:'never'}
+  assert.equal((await manager('/edit',edit,{Origin:'https://other.example'})).status,403)
+  assert.equal((await manager('/edit',edit,{'X-Relay-Manager':'0'})).status,403)
+  for(const patch of [{id:'invalid'},{alias:'x'.repeat(49)},{alias:'a\nb'},{alias:'\u202e'},
+    {alias:null},{device:mac},{revision:-1},{validity:0},{validity:'0d'},{validity:'forever'},
+    {validity:new Date(0).toISOString()},{validity:'2037-02-31T00:00:00.000Z'}])
+    assert.equal((await manager('/edit',{...edit,...patch})).status,400)
+  state.file=join(state.file,'unwritable')
+  assert.equal((await manager('/edit',edit)).status,500)
+  assert.deepEqual(state.data.sessions,snapshot)
+})

@@ -40,6 +40,15 @@ const tools = [
     _meta:{ui:{visibility}}
   },
   {
+    name:'pairing_edit', title:'编辑配对设备', description:'仅在用户通过管理页保存设备名称或授权有效期时使用。',
+    inputSchema:{type:'object', properties:{
+      id:{type:'string'}, revision:{type:'integer',minimum:0}, alias:{type:'string',maxLength:48},
+      validity:{type:'string',maxLength:24}, confirmation:{type:'string'}
+    }, required:['id','revision','alias','validity','confirmation'], additionalProperties:false},
+    annotations:{readOnlyHint:false, destructiveHint:true, openWorldHint:false, idempotentHint:false},
+    _meta:{ui:{visibility}}
+  },
+  {
     name:'pairing_action', title:'更改设备配对', description:'仅在用户点击配对管理页中的操作时使用。',
     inputSchema:{type:'object', properties:{
       action:{type:'string', enum:actions}, id:{type:'string'}, confirmation:{type:'string'}
@@ -93,6 +102,17 @@ export function makeHandler(request = manager, page = renderPage) {
           !(action==='update/check' && id==='latest' || action==='update/install' && /^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(id))) invalid()
       try { return {content:[],_meta:{relay:await request(action,{id})}} }
       catch { return failed('请刷新后重新检查更新。') }
+    }
+    if (name === 'pairing_edit') {
+      const {id,revision,alias,validity} = args
+      if (Object.keys(args).length !== 5 || args.confirmation !== confirmation ||
+          typeof id !== 'string' || !deviceId.test(id) || !Number.isSafeInteger(revision) || revision < 0 ||
+          typeof alias !== 'string' || alias.length > 48 || typeof validity !== 'string' ||
+          !/^(?:keep|never|(?:1|7|30|90|180|365)d|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z)$/.test(validity)) invalid()
+      try {
+        await request('edit',{id,revision,alias,validity})
+        return {content:[], _meta:{relay:{ok:true}}}
+      } catch { return failed('保存失败，请刷新后重新编辑。') }
     }
     if (name === 'pairing_action') {
       const {action,id} = args

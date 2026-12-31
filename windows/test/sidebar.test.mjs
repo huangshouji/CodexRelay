@@ -57,6 +57,9 @@ test('manager actions require an app handle, a fixed action and a valid target',
     {action:'update/check',id:'latest'}, {action:'update/check',id:'latest',confirmation,url:'other'},
     {action:'update/install',id:'../test',confirmation}, {action:'update/check',id:'other',confirmation}
   ]) await assert.rejects(handle('tools/call',{name:'relay_update',arguments:args}),{code:-32602})
+  const edit={id:'11111111-1111-4111-8111-111111111111',revision:0,alias:'手机',validity:'never',confirmation}
+  for(const bad of [{confirmation:'wrong'},{id:'other'},{alias:7},{validity:'0d'},{revision:null},{url:'other'}])
+    await assert.rejects(handle('tools/call',{name:'pairing_edit',arguments:{...edit,...bad}}),{code:-32602})
   assert.deepEqual(calls,['status'])
 })
 
@@ -119,7 +122,12 @@ test('app bridge uses only local manager RPC, including approve, reject, remove 
   const second=state.requestPair('phone','App')
   await api('approve',{id:(await api('status')).requests[0].id})
   assert.equal(state.pairStatus('phone',second.key).status,'approved')
-  await api('remove',{id:(await api('status')).sessions[0].id})
+  const paired=(await api('status')).sessions[0]
+  await api('edit',{id:paired.id,revision:paired.revision,alias:'主屏幕',validity:'never'})
+  const saved=(await api('status')).sessions[0]
+  assert.equal(saved.alias,'主屏幕')
+  assert.equal(saved.expires,null)
+  await api('remove',{id:paired.id})
   assert.equal(state.data.sessions.length,0)
   state.pair(state.newPin(),'phone')
   state.pair(state.newPin(),'phone')

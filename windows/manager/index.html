@@ -67,9 +67,41 @@
       <button id="all" hidden>全部解除</button>
     </div>
     <div id="sessions" class="panel"></div>
-    <p class="note"><svg class="icon"><use href="#lock"/></svg><span>授权有效期为 30 天。配对后，设备可读取本机 Codex 会话并提交任务。仅允许你本人发起的请求。</span></p>
+    <p class="note"><svg class="icon"><use href="#lock"/></svg><span>新配对默认有效 30 天。点击「编辑」可更改名称和有效期。已授权设备可读取本机 Codex 会话并提交任务。</span></p>
   </section>
 </main>
+<dialog id="editor" aria-labelledby="editor-title">
+  <form id="device-form">
+    <h2 id="editor-title">编辑配对设备</h2>
+    <p id="device-source"></p>
+    <div class="field">
+      <label for="device-name">设备名称</label>
+      <input id="device-name" maxlength="48" autocomplete="off" spellcheck="false" aria-describedby="name-help">
+      <p id="name-help">仅在此显示。留空可恢复原名。</p>
+    </div>
+    <div class="field">
+      <label for="validity">授权有效期</label>
+      <select id="validity" aria-describedby="expiry-help">
+        <option value="keep">保持不变</option>
+        <option value="1d">1 天</option>
+        <option value="7d">7 天</option>
+        <option value="30d">30 天</option>
+        <option value="90d">90 天</option>
+        <option value="180d">180 天</option>
+        <option value="365d">365 天</option>
+        <option value="custom">自定义到期时间</option>
+        <option value="never">永不过期</option>
+      </select>
+      <input id="expires-at" type="datetime-local" aria-label="到期时间" hidden disabled>
+      <p id="expiry-help" aria-live="polite"></p>
+    </div>
+    <p id="edit-error" role="alert" hidden></p>
+    <div class="buttons">
+      <button id="cancel-edit" type="button">取消</button>
+      <button id="save-edit" type="submit" class="approve">保存</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="confirm">
   <h2 id="dialog-title"></h2>
   <p id="dialog-body"></p>
