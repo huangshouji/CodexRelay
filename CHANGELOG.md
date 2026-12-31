@@ -1,5 +1,11 @@
 # 版本记录
 
+## [1.9.1](https://github.com/huangshouji/CodexRelay/releases/tag/v1.9.1) · 2026-12-31
+
+- 修复 Windows v1.7.0–v1.8.1 一键升级到 v1.9.0 失败的问题：打包时自动在发行包 `windows/` 目录内补齐共享模块与前端资源，旧版升级器无需手动运行 `prepare.ps1 -Update` 即可直接一键升级。源码仓库仍保持单一真源去重结构。
+- 包含 v1.9.0 的全部更新（手机端 SSE 实时推送与轮询自动回退、双平台共享核心模块、Windows 管理端测试与 `%LOCALAPPDATA%` 解耦）。
+- Windows v1.7.0+ 和 macOS v1.5.0+ 均可直接一键升级，保留现有配对和 Tailscale 配置，失败时自动回退。
+
 ## [1.9.0](https://github.com/huangshouji/CodexRelay/releases/tag/v1.9.0) · 2026-12-31
 
 - 手机网页新增 SSE 实时推送（`/api/events`），会话列表与详情变更自动下发；发送或撤回后立即更新，撤销授权时立即断开连接，连接中断时自动回退为 3 秒/10 秒轮询。
