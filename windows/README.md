@@ -4,6 +4,8 @@
 
 ## 首次安装
 
+从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。在下载目录中用 `Get-FileHash .\CodexRelay-v1.6.0.zip -Algorithm SHA256` 核对摘要后解压。已配对的浏览器能读取本地会话并提交任务，请先阅读[安全说明](../SECURITY.md)。
+
 在 Windows 中以日常使用 Codex 的账户打开 PowerShell。准备 Node.js 22 或更高版本、OpenSSL（建议 3.x）和支持实验性队列协议的 Codex CLI。脚本会查找桌面版附带的 Codex 和 PATH 中的程序。也可在当前 PowerShell 中通过 `RELAY_CODEX`、`RELAY_OPENSSL` 和 `RELAY_TAILSCALE` 环境变量指定可执行文件完整路径。
 
 1. 进入源码的 `windows` 目录。运行 `Get-NetIPConfiguration`，找到有默认网关的物理网卡。把下面的示例地址替换为该网卡的私网 IPv4 地址。`-Check` 只检查依赖和网络。

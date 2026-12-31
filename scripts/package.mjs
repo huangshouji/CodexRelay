@@ -14,13 +14,17 @@ assert.equal(git('status','--porcelain'),'','Commit your changes before packagin
 assert.equal(git('rev-parse',tag+'^{commit}'),git('rev-parse','HEAD'),'Tag must point to HEAD')
 const files=git('ls-tree','-rz','--name-only',tag).split('\0')
 for (const path of files.filter(Boolean)) {
-  assert.doesNotMatch(path,/(^|\/)(config\.json|state\.json|\.env|address\.png|Pair$|\.DS_Store|node_modules|\.codex\/)|\.(log|pem|p12|key|db|sqlite|sock|jsonl|plist|zip)$/i)
+  assert.doesNotMatch(path,/(^|\/)(config\.json|state\.json|node\.txt|\.env|address\.png|Pair$|\.DS_Store|node_modules|\.codex\/)|\.(log|pem|p12|pfx|crt|der|cer|mobileconfig|key|db|sqlite|sock|jsonl|plist|zip)$/i)
 }
 for (const file of ['LICENSE','.agents/plugins/marketplace.json','plugins/relay/.mcp.json',
-  'plugins/relay/.codex-plugin/plugin.json','安装.command','install.mjs']) assert.ok(files.includes(file),file)
+  'plugins/relay/.codex-plugin/plugin.json','安装.command','install.mjs',
+  'windows/README.md','windows/prepare.ps1','windows/start.ps1','windows/server.mjs',
+  'windows/.agents/plugins/marketplace.json','windows/plugins/relay/.codex-plugin/plugin.json',
+  'windows/plugins/relay/.mcp.json','windows/manager/qrcode.LICENSE.txt']) assert.ok(files.includes(file),file)
 mkdirSync('dist',{recursive:true})
 const filename=name+'.zip'
-git('archive','--format=zip','--prefix='+name+'/','--output=dist/'+filename,tag)
+// Keep macOS shell scripts in LF format even when packaging on Windows.
+git('-c','core.autocrlf=false','archive','--format=zip','--prefix='+name+'/','--output=dist/'+filename,tag)
 const checksum=createHash('sha256').update(readFileSync('dist/'+filename)).digest('hex')
 writeFileSync('dist/SHA256SUMS',checksum+'  '+filename+'\n')
 console.log('dist/'+filename,checksum)

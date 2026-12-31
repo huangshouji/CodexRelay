@@ -12,6 +12,9 @@ const root=plugin.source.path
 const manifest=json(join(root,'.codex-plugin/plugin.json'))
 assert.equal(manifest.name,plugin.name)
 assert.equal(manifest.version,pkg.version,'Keep the release and plugin versions in sync')
+assert.equal(json('windows/package.json').version,pkg.version)
+assert.equal(json('windows/plugins/relay/.codex-plugin/plugin.json').version,pkg.version)
+assert.ok(readFileSync('windows/manager/index.html','utf8').includes('Windows · v'+pkg.version+'</span>'))
 assert.equal(pkg.license,'MIT')
 assert.ok(readFileSync('LICENSE','utf8').includes('MIT License'))
 const server=json(join(root,manifest.mcpServers)).mcpServers.relay_pairing

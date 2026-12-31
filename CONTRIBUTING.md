@@ -37,7 +37,7 @@ npm run check
 ## 提交与发布
 
 1. Fork 后创建分支，每个 PR 聚焦一个改动。附复现步骤、测试结果和兼容性说明。界面截图使用虚构数据。提交贡献即同意按本项目的 MIT 许可证授权。
-2. 发布时同步更新 `package.json`、`plugins/relay/.codex-plugin/plugin.json` 的版本及 `CHANGELOG.md`。记录是否需要重新配对及能否回退。
+2. 发布时同步更新根目录和 `windows/` 下的 `package.json`、`plugins/relay/.codex-plugin/plugin.json`、Windows 管理页版本及 `CHANGELOG.md`。记录是否需要重新配对及能否回退。在 Windows 上另行执行 `npm --prefix windows test`。
 3. 在干净的发布提交上执行 `npm run check` 和 `npm run smoke`。创建与版本对应的标签，执行 `npm run package`，解压检查后将 ZIP 和 SHA256SUMS 随 GitHub Release 发布。只从已审查的 Git 提交制作发行包。
 
 ## 持续集成

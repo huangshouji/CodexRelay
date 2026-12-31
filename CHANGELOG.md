@@ -1,5 +1,12 @@
 # 版本记录
 
+## [1.6.0](https://github.com/huangshouji/CodexRelay/releases/tag/v1.6.0) · 2026-12-31
+
+- 新增 [Windows 预览版](windows/README.md)，包含 PowerShell 安装准备和启动脚本、Codex 侧栏插件、配对管理和 iPhone 网页。
+- Windows 默认使用局域网 HTTPS。可信网络可显式允许跨子网的 `192.168.0.0/16` 来源，也可切换至 Tailscale Serve 并登记一台 iPhone。两种入口均需在电脑上核对六位数字后允许配对。
+- 两个平台使用同一份 ZIP 和 SHA256SUMS。Windows 首次使用需配对，切换入口需要分别配对。已有的 Windows 本地适配版不会被安装脚本覆盖，建议保留原安装和数据。
+- macOS 沿用原安装和升级流程。从 v1.5.0 升级无需重新配对，在线升级失败时会尝试回退，也可使用 v1.5.0 安装包手动恢复。Windows 预览版暂不提供在线升级和自动回退。
+
 ## [1.5.0](https://github.com/huangshouji/CodexRelay/releases/tag/v1.5.0) · 2026-12-31
 
 - 在本机配对管理页和 Codex 侧栏应用显示当前版本，可手动检查 GitHub 正式版，有新版时一键升级。
