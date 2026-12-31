@@ -8,7 +8,9 @@ function Test-RelayManager {
     finally { $tcp.Dispose() }
 }
 if (!(Test-RelayManager)) {
-    Start-Process -FilePath $node -ArgumentList 'server.mjs' -WorkingDirectory $PSScriptRoot -WindowStyle Hidden
+    $homeDir=Split-Path -Parent $PSScriptRoot
+    $server=Join-Path $PSScriptRoot 'server.mjs'
+    Start-Process -FilePath $node -ArgumentList "`"$server`"" -WorkingDirectory $homeDir -WindowStyle Hidden
     if ($Open) {
         for ($i=0;$i -lt 15;$i++) {
             Start-Sleep -Milliseconds 350

@@ -8,7 +8,7 @@
 
 电脑和手机应登录同一 Tailscale 账号。请启用 MagicDNS、私网 HTTPS 和 Serve。申请 HTTPS 证书时机器域名可能出现在公开的证书透明度日志中。电脑使用标签身份时无法自动核对同一账号，必须手动确认登记的手机和登录名。
 
-从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.9.2.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib`、`public`、`manager`、`plugins` 目录。脚本使用其中的共享核心模块与前端资源。
+从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.9.3.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib`、`public`、`manager`、`plugins` 目录。脚本使用其中的共享核心模块与前端资源。
 
 ## 首次安装
 
@@ -26,7 +26,7 @@ node tailscale-setup.mjs
 - `-Check` 仅检查依赖。安装脚本会在 `%LOCALAPPDATA%\CodexRelay` 创建受权限保护的运行目录。若已有同名市场或已有安装，请使用下面的更新流程。
 - 选择自己的无标签 iPhone，核对账号后输入 `ON`。脚本只在端口 7449 空闲时创建专用 Serve 转发。不要启用 Funnel，也不要转发本机的管理端口。若取消设置，手机端保持关闭。
 - 在 [本机配对管理页](http://127.0.0.1:17592/) 或 Codex 侧栏扫码。iPhone 连接 Tailscale 后打开网址并请求配对。请在两端核对六位数字，一致时再在电脑上允许。每个浏览器分别授权。
-- 重新登录后可在运行目录再次执行 `.\start.ps1 -Open`。脚本不会自动添加登录项。
+- 重新登录后会自动启动（`prepare.ps1` 默认在当前用户的「启动」文件夹创建 `Codex Relay.lnk`，如需跳过可加 `-NoAutoStart`）。也可随时在运行目录用 `node control.mjs autostart on|off|status` 开关或查看自启动状态，用 `node control.mjs start` 或 `.\start.ps1 -Open` 立即启动。
 
 ## 编辑已配对设备
 
@@ -40,7 +40,7 @@ node tailscale-setup.mjs
 
 从 v1.8.1 起，服务恢复后，侧栏和本机管理页会自动加载新版界面。编辑设备或确认解除配对时会等操作结束再切换。也可以点右上角「刷新」重新加载界面和配对状态。从更早版本升级时，已打开的旧页面需要重新打开一次。
 
-v1.6.0 及更早版本请手动执行以下命令。打开新版解压目录下的 `windows` 文件夹，确认已有 `relay-local` 市场指向当前安装。先关闭以旧版运行目录为工作目录的终端。v1.7.0 及以上版本可直接一键升级至 v1.9.2。
+v1.6.0 及更早版本请手动执行以下命令。打开新版解压目录下的 `windows` 文件夹，确认已有 `relay-local` 市场指向当前安装。先关闭以旧版运行目录为工作目录的终端。v1.7.0 及以上版本可直接一键升级至 v1.9.3。
 
 ```powershell
 $app = Join-Path $env:LOCALAPPDATA 'CodexRelay\app'
@@ -55,6 +55,6 @@ codex plugin add relay@relay-local
 
 ## 停用和测试
 
-可在管理页解除单台设备，或从运行目录执行 `node control.mjs revoke` 撤销全部配对。卸载前执行 `node tailscale-setup.mjs` 并输入 `OFF` 停用 Relay 的 Serve 入口，再执行 `node control.mjs stop`。确认插件和市场属于本次安装后，使用 `codex plugin remove relay@relay-local` 和 `codex plugin marketplace remove relay-local` 取消注册。
+可在管理页解除单台设备，或从运行目录执行 `node control.mjs revoke` 撤销全部配对。卸载前执行 `node tailscale-setup.mjs` 并输入 `OFF` 停用 Relay 的 Serve 入口，再执行 `node control.mjs autostart off` 关闭登录自启动，最后执行 `node control.mjs stop`。确认插件和市场属于本次安装后，使用 `codex plugin remove relay@relay-local` 和 `codex plugin marketplace remove relay-local` 取消注册。
 
 从源码的 `windows` 目录运行 `npm test`。测试使用模拟设备和临时目录，不需要真实手机。

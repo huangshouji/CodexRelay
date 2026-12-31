@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { configPath, home, jsonRead, jsonWrite } from './state.mjs'
 import { latestRelease, downloadRelease, requireUpdate, UpdateError, newer } from './releases.mjs'
 import { progressFile, report } from './updates.mjs'
+import { inspectAutostart, enableAutostart } from './autostart.mjs'
 import { verifyCLI } from '../scripts/setup.mjs'
 
 const run=(file,args,options={})=>execFileSync(file,args,{
@@ -165,6 +166,10 @@ export async function perform(dir,{latest=latestRelease,download=downloadRelease
         await waitForExit(pid)
       },
       plugin:v=>register(codex,v),reload:v=>restart(app,config,v,current.online)})
+    try {
+      const auto=inspectAutostart({appDir:app,homeDir:home})
+      if(auto.enabled && !auto.matches)enableAutostart({appDir:app,homeDir:home})
+    } catch { /* Never fail an otherwise successful upgrade on shortcut refresh. */ }
     progress('succeeded')
   } catch(e) {
     progress('failed',e instanceof UpdateError?e.message:'升级未完成，请检查网络、磁盘空间和 Codex 版本。')

@@ -1,6 +1,6 @@
-# Prepare the per-user Windows runtime. Never changes Serve or pairing state.
+﻿# Prepare the per-user Windows runtime. Never changes Serve or pairing state.
 [CmdletBinding()]
-param([switch]$Check, [switch]$Update)
+param([switch]$Check, [switch]$Update, [switch]$NoAutoStart)
 $ErrorActionPreference = 'Stop'
 $node = (Get-Command node.exe -CommandType Application | Select-Object -First 1).Source
 $codex = $env:RELAY_CODEX
@@ -112,6 +112,12 @@ try {
     } else {
         Rename-Item -LiteralPath $app -NewName 'app'
         Rename-Item -LiteralPath $next -NewName 'config.json'
+    }
+    if ($NoAutoStart) {
+        Write-Output '已跳过登录自启动设置（-NoAutoStart）。'
+    } else {
+        & $node (Join-Path $current 'control.mjs') autostart on
+        if ($LASTEXITCODE) { Write-Warning '登录自启动设置失败，可稍后运行 node "$env:LOCALAPPDATA\CodexRelay\app\control.mjs" autostart on。' }
     }
     Write-Output 'Windows runtime prepared. See README.md to register the plugin and start Relay.'
 } finally {

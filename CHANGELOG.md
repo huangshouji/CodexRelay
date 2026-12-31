@@ -1,5 +1,11 @@
 # 版本记录
 
+## [1.9.3](https://github.com/huangshouji/CodexRelay/releases/tag/v1.9.3) · 2026-12-31
+
+- Windows 支持与 macOS 一致的登录自动启动：`prepare.ps1`（首次安装与 `-Update`）默认在当前用户「启动」文件夹创建 `Codex Relay.lnk`（无需管理员权限，传 `-NoAutoStart` 可跳过），并在一键升级时自动刷新已有启动项。
+- Windows `control.mjs` 新增 `autostart on|off|status` 与 `start` 子命令，并在 `status` 中显示登录自启动状态；`start.ps1` 启动后台服务时将工作目录置于 `app` 外部并对路径加引号，避免升级切换目录时被占用。
+- Windows v1.7.0+ 和 macOS v1.5.0+ 均可直接一键升级，保留现有配对和 Tailscale 配置，失败时自动回退。
+
 ## [1.9.2](https://github.com/huangshouji/CodexRelay/releases/tag/v1.9.2) · 2026-12-31
 
 - 手机前端全面打磨：新增纯 DOM（零 `innerHTML`）完整 Markdown 渲染（标题、列表、引用、横向滚动表格、代码块复制反馈、安全 `http/https` 链接）、页内确认弹窗、骨架屏加载、搜索清空与筛选重置、实时连接状态与手动重连、「新消息」浮标及 iOS 软键盘安全区适配；标题与 PWA 清单统一为 `CodexRelay`。
