@@ -1,5 +1,11 @@
 # 版本记录
 
+## [1.9.4](https://github.com/huangshouji/CodexRelay/releases/tag/v1.9.4) · 2026-12-31
+
+- 修复 Windows 和 macOS 上 Codex 侧栏的「配对管理」打不开的问题。插件从 Codex 缓存启动时会到本机安装目录加载共享模块。
+- 增加两端的缓存启动测试，覆盖插件初始化、入口注册、管理页读取和内嵌脚本检查。
+- 如果旧版侧栏无法打开，可在安装 Relay 的电脑上访问 [本机配对管理页](http://127.0.0.1:17592/)，点击「检查更新」和「一键升级」。原有配对、设备名称、授权期限和 Tailscale 配置保留，升级失败时仍会尝试回退。
+
 ## [1.9.3](https://github.com/huangshouji/CodexRelay/releases/tag/v1.9.3) · 2026-12-31
 
 - Windows 支持与 macOS 一致的登录自动启动：`prepare.ps1`（首次安装与 `-Update`）默认在当前用户「启动」文件夹创建 `Codex Relay.lnk`（无需管理员权限，传 `-NoAutoStart` 可跳过），并在一键升级时自动刷新已有启动项。

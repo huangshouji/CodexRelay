@@ -1,6 +1,6 @@
 {
   "name": "relay",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "description": "管理这台 Mac 上的 Codex Relay 服务，让 iPhone 通过 Tailscale 接着处理 Codex 会话。",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
