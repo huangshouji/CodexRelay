@@ -1,5 +1,12 @@
 # 版本记录
 
+## [1.9.0](https://github.com/huangshouji/CodexRelay/releases/tag/v1.9.0) · 2026-12-31
+
+- 手机网页新增 SSE 实时推送（`/api/events`），会话列表与详情变更自动下发；发送或撤回后立即更新，撤销授权时立即断开连接，连接中断时自动回退为 3 秒/10 秒轮询。
+- 统一 macOS 与 Windows 的共享核心模块（`lib/*-core.mjs`、`rpc.mjs`、`state.mjs`、`threads.mjs`）和前端资源（`public/`、`manager/manage.js`、`plugins/relay/bridge.js`），减少双平台漂移并精简冗余代码。
+- Windows 管理端测试与本机 `%LOCALAPPDATA%` 解耦（由 `windows/server.mjs` 显式传入更新器），避免隔离测试受宿主状态影响。
+- macOS v1.5.0 及以上版本可直接一键升级，保留配对和配置并在失败时自动回退。Windows v1.8.1 及更早版本因共享文件布局调整需按 `windows/README.md` 手动执行一次 `.\prepare.ps1 -Update`（保留已有配对和 Tailscale 配置，无需重新配对），之后可继续一键升级。
+
 ## [1.8.1](https://github.com/huangshouji/CodexRelay/releases/tag/v1.8.1) · 2026-12-31
 
 - Windows 和 macOS 的 Codex 侧栏与本机配对管理页会在升级完成后自动加载新版界面。编辑设备或确认解除配对时，页面会等操作结束再切换。
