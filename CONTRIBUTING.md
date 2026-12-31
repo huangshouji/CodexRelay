@@ -38,3 +38,7 @@ npm run check
 1. Fork 后创建分支，每个 PR 聚焦一个改动。附复现步骤、测试结果和兼容性说明。界面截图使用虚构数据。提交贡献即同意按本项目的 MIT 许可证授权。
 2. 发布时同步更新 `package.json`、`plugins/relay/.codex-plugin/plugin.json` 的版本及 `CHANGELOG.md`。记录是否需要重新配对及能否回退。
 3. 在干净的发布提交上执行 `npm run check` 和 `npm run smoke`。创建与版本对应的标签，执行 `npm run package`，解压检查后将 ZIP 和 SHA256SUMS 随 GitHub Release 发布。只从已审查的 Git 提交制作发行包。
+
+## 持续集成
+
+[GitHub Actions 示例](examples/tests.yml) 可供维护者在具备工作流写入权限的仓库中选用。将其复制到 `.github/workflows/tests.yml` 并提交后，主分支和 PR 会在 Node.js 22、24 上执行 `npm run check`。此示例只申请源码读取权限，不需要会话、真实设备或任何私网凭证。macOS 安装验证另行运行。
