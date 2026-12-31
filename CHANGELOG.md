@@ -1,5 +1,11 @@
 # 版本记录
 
+## [1.8.1](https://github.com/huangshouji/CodexRelay/releases/tag/v1.8.1) · 2026-12-31
+
+- Windows 和 macOS 的 Codex 侧栏与本机配对管理页会在升级完成后自动加载新版界面。编辑设备或确认解除配对时，页面会等操作结束再切换。
+- 右上角的「刷新」按钮可手动重新加载界面和配对状态。新版文件尚未就绪时保留当前页面并自动重试。
+- 从 v1.8.0 或更早版本升级时，已经打开的旧页面需要重新打开一次。已有配对、名称和授权期限保持不变。升级失败时仍会尝试回退。
+
 ## [1.8.0](https://github.com/huangshouji/CodexRelay/releases/tag/v1.8.0) · 2026-12-31
 
 - Windows 和 macOS 的本机管理页及 Codex 侧栏新增「编辑」。可为每条配对设置显示名称，留空恢复原名。

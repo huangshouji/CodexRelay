@@ -26,7 +26,8 @@ header{gap:9px;margin-bottom:28px}
 #network:before{content:"";background:var(--dim);width:7px;height:7px;border-radius:50%}
 #network.online:before{background:#16a27b;box-shadow:0 0 0 3px var(--wash)}
 #network.off:before{background:#e8a447}
-#refresh{padding:7px;color:var(--muted);margin-right:-6px}
+#refresh{gap:5px;padding:6px 10px;border:1px solid var(--line);color:var(--text);white-space:nowrap}
+@media(max-width:350px){header{flex-wrap:wrap;gap:6px}#refresh{padding:6px 8px}}
 h1{font-size:29px;letter-spacing:-.7px;line-height:1.28}
 h2{font-size:17px;line-height:1.4;font-weight:640}
 .host{gap:7px;color:var(--muted);font-size:13px;margin:7px 0 20px;overflow-wrap:anywhere}

@@ -16,6 +16,7 @@ assert.equal(json('windows/package.json').version,pkg.version)
 assert.equal(json('windows/plugins/relay/.codex-plugin/plugin.json').version,pkg.version)
 for (const prefix of ['','windows/']) {
   const page=readFileSync(prefix+'manager/index.html','utf8')
+  assert.ok(page.includes('<meta name="relay-version" content="'+pkg.version+'">'),prefix+'manager version')
   for (const id of ['version','check-update','release-body']) assert.ok(page.includes('id="'+id+'"'),prefix+id)
 }
 assert.equal(pkg.license,'MIT')

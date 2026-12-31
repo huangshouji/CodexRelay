@@ -8,7 +8,7 @@ import { runInNewContext, Script } from 'node:vm'
 import { managerServer } from '../lib/manager.mjs'
 import { createUpdater } from '../lib/updates.mjs'
 import { State } from '../lib/state.mjs'
-import { makeHandler, renderPage } from '../plugins/relay/sidebar.mjs'
+import { makeHandler } from '../plugins/relay/sidebar.mjs'
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(),'relay-sidebar-'))
@@ -19,7 +19,7 @@ function fixture(t) {
 test('standalone global entry opens with empty args and self-contained assets, no device actions', async t => {
   const root = fixture(t)
   for (const name of ['manager','public']) cpSync(new URL('../'+name,import.meta.url), join(root,name), {recursive:true})
-  const handle = makeHandler(assert.fail, () => renderPage(root))
+  const handle = makeHandler(assert.fail, root)
   const {tools} = await handle('tools/list')
   const [tool] = tools
   assert.equal(tool.title,'配对管理')
@@ -31,6 +31,7 @@ test('standalone global entry opens with empty args and self-contained assets, n
   const uri = tool._meta.ui.resourceUri
   const {contents:[page]} = await handle('resources/read',{uri})
   assert.equal(page.mimeType,'text/html;profile=mcp-app')
+  assert.ok(page.text.includes('id="refresh-label">刷新</span>'))
   assert.match(page.text,/<title>配对管理<\/title>/)
   assert.ok(page.text.includes('qr.createDataURL'))
   assert.doesNotMatch(page.text,/(src|href)="\/|ui\/message|update-model-context|__RELAY_VERSION__/)
@@ -139,4 +140,36 @@ test('app bridge uses only local manager RPC, including approve, reject, remove 
   assert.equal((await api('update/install',{id:'1.7.0'})).update.phase,'downloading')
   assert.equal(installs,1)
   assert.deepEqual([...new Set(messages)],['ui/initialize','ui/notifications/initialized','tools/call'])
+})
+
+test('sidebar refresh reads only matching, installed assets after the service restarts', async t => {
+  const root = fixture(t)
+  for (const name of ['manager','public']) cpSync(new URL('../'+name,import.meta.url), join(root,name), {recursive:true})
+  writeFileSync(join(root,'manager/address.png'), 'fixture-qr')
+  const version = JSON.parse(readFileSync(new URL('../package.json',import.meta.url))).version
+  const update = {current:version, busy:true, notes:'private-test-notes'}
+  const handle = makeHandler(async path => {
+    assert.equal(path,'status')
+    return {update}
+  }, root)
+  const {confirmation} = (await handle('tools/call',{name:'pairing_status'}))._meta
+  const view = args => handle('tools/call',{name:'pairing_view',arguments:{version,confirmation,...args}})
+  for (const args of [{confirmation:'bad'},{version:'../other'},{url:'https://example.com'}])
+    await assert.rejects(view(args), {code:-32602})
+  assert.equal((await view()).isError,true)
+  update.busy = false
+  assert.equal((await view({version:'0.0.1'})).isError,true)
+  const file = join(root,'manager/index.html')
+  const original = readFileSync(file,'utf8')
+  writeFileSync(file,original.replace(version,'0.0.1'))
+  assert.equal((await view()).isError,true)
+  writeFileSync(file,original.replace('<h1>','<h1>updated-'))
+  const result = await view()
+  assert.deepEqual(result.content,[])
+  const {template,scripts} = result._meta.relay
+  assert.match(template,/<h1>updated-/)
+  assert.doesNotMatch(template,/<script|(?:src|href)="\//)
+  assert.doesNotMatch(JSON.stringify(result),/private-test-notes|ui\/initialize/)
+  assert.equal(scripts.at(-1),readFileSync(join(root,'manager/manage.js'),'utf8'))
+  new Script('document.currentScript.mount = function(){\n'+scripts.join('\n;\n')+'\n}')
 })

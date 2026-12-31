@@ -61,14 +61,48 @@ const relaySidebarRequest = (() => {
     const read = path === 'status'
     if (!read && !confirmation) throw disconnected()
     const edit = path === 'edit'
+    const view = path === 'view'
     const result = await rpc('tools/call', {
-      name: read ? 'pairing_status' : edit ? 'pairing_edit' : path.startsWith('update/') ? 'relay_update' : 'pairing_action',
-      arguments: read ? {} : edit
+      name: read ? 'pairing_status' : view ? 'pairing_view' : edit ? 'pairing_edit' : path.startsWith('update/') ? 'relay_update' : 'pairing_action',
+      arguments: read ? {} : view ? {version:body.version, confirmation} : edit
         ? {id:body.id, revision:body.revision, alias:body.alias, validity:body.validity, confirmation}
         : {action:path, id:body.id, confirmation}
-    }, read ? 12000 : 65000)
+    }, read || view ? 12000 : 65000)
     if (result?.isError || !result?._meta?.relay) throw new Error('操作未完成，请刷新并检查配对状态。')
     if (read) confirmation = result._meta.confirmation
     return result._meta.relay
   }
 })()
+
+// Reloading an embedded resource can replay the host's cached HTML. Keep the
+// initialized bridge and stage the installed manager before replacing its DOM.
+function relaySidebarMount({template, scripts}, version) {
+  const next = new DOMParser().parseFromString(template, 'text/html')
+  const marker = 'meta[name="relay-version"]'
+  const style = document.getElementById('relay-css')
+  const css = next.getElementById('relay-css')
+  if (!css || !style || next.querySelector(marker)?.content !== version ||
+      next.querySelector('script') || !Array.isArray(scripts) || !scripts.length)
+    throw new Error('新版界面不完整。')
+
+  const script = document.createElement('script')
+  script.textContent = 'document.currentScript.mount = function () {\n' + scripts.join('\n;\n') + '\n}'
+  document.head.append(script)
+  script.remove()
+  if (typeof script.mount !== 'function') throw new Error('无法加载新版界面。')
+
+  const body = document.body
+  const meta = document.querySelector(marker)
+  const previous = meta.content
+  try {
+    meta.content = version
+    style.replaceWith(css)
+    body.replaceWith(next.body)
+    script.mount()
+  } catch (error) {
+    meta.content = previous
+    css.replaceWith(style)
+    document.body.replaceWith(body)
+    throw error
+  }
+}

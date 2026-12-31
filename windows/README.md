@@ -8,7 +8,7 @@
 
 电脑和手机应登录同一 Tailscale 账号。请启用 MagicDNS、私网 HTTPS 和 Serve。申请 HTTPS 证书时机器域名可能出现在公开的证书透明度日志中。电脑使用标签身份时无法自动核对同一账号，必须手动确认登记的手机和登录名。
 
-从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.8.0.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib` 目录。脚本使用其中的公共版本检查模块。
+从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.8.1.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib` 目录。脚本使用其中的公共版本检查模块。
 
 ## 首次安装
 
@@ -36,7 +36,9 @@ node tailscale-setup.mjs
 
 ## 软件更新
 
-从 v1.7.0 起，在本机管理页或 Codex 侧栏点「检查更新」。有新正式版时会显示版本号和该版本的 GitHub 发布说明。处理完待确认的配对请求后点「一键升级」。程序校验发行包并在独立目录准备新版，随后短暂重启服务。插件注册或启动失败时会尝试恢复旧版。请等待完成，再重新打开管理页。手机无权发起更新。
+从 v1.7.0 起，在本机管理页或 Codex 侧栏点「检查更新」。有新正式版时会显示版本号和该版本的 GitHub 发布说明。处理完待确认的配对请求后点「一键升级」。程序校验发行包并在独立目录准备新版，随后短暂重启服务。插件注册或启动失败时会尝试恢复旧版。手机无权发起更新。
+
+从 v1.8.1 起，服务恢复后，侧栏和本机管理页会自动加载新版界面。编辑设备或确认解除配对时会等操作结束再切换。也可以点右上角「刷新」重新加载界面和配对状态。从更早版本升级时，已打开的旧页面需要重新打开一次。
 
 v1.6.0 及更早版本请手动执行以下命令。打开新版解压目录下的 `windows` 文件夹，确认已有 `relay-local` 市场指向当前安装。先关闭以旧版运行目录为工作目录的终端。
 

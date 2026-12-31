@@ -32,6 +32,12 @@ const tools = [
     inputSchema:noArgs, annotations:readOnly, _meta:{ui:{visibility}}
   },
   {
+    name:'pairing_view', title:'加载新版配对管理页', description:'仅读取本机已安装的配对界面。',
+    inputSchema:{type:'object', properties:{version:{type:'string'}, confirmation:{type:'string'}},
+      required:['version','confirmation'], additionalProperties:false},
+    annotations:readOnly, _meta:{ui:{visibility}}
+  },
+  {
     name:'relay_update', title:'检查或升级 Relay', description:'仅由配对管理页发起，检查 GitHub 正式版或安装刚刚检查到的版本。',
     inputSchema:{type:'object', properties:{
       action:{type:'string',enum:['update/check','update/install']}, id:{type:'string'}, confirmation:{type:'string'}
@@ -60,20 +66,27 @@ const tools = [
 
 // Serve the same page as the local manager without framing it or enabling CORS.
 // Only the QR image for the private address is embedded. State is always live.
-export async function renderPage(root = runtime) {
+async function readView(root = runtime) {
   const asset = (file, encoding = 'utf8') => readFile(join(root, 'manager', file), encoding)
-  const [html, css, js, qr, bridge, icon] = await Promise.all([
+  const [html, css, js, qr, icon] = await Promise.all([
     asset('index.html'), asset('manage.css'), asset('manage.js'), asset('address.png','base64'),
-    readFile(new URL('./bridge.js', import.meta.url),'utf8'),
     readFile(join(root, 'public', 'icon.svg'),'base64')
   ])
-  const script = source => '<script>' + source.replace(/<\/script/gi, '<\\/script') + '</script>'
-  return html.replace(/<title>.*?<\/title>/, '<title>' + title + '</title>')
+  const template = html.replace(/<title>.*?<\/title>/, '<title>' + title + '</title>')
     .replaceAll('/logo.svg', 'data:image/svg+xml;base64,' + icon)
     .replace('/address.png', 'data:image/png;base64,' + qr)
-    .replace('<link rel="stylesheet" href="/manage.css">', () => '<style>' + css + '</style>')
+    .replace('<link rel="stylesheet" href="/manage.css">', () => '<style id="relay-css">' + css + '</style>')
     .replace('<script src="/manage.js" defer></script>', '')
-    .replace('</body>', () => script(bridge.replace('__RELAY_VERSION__', version)) + script(js) + '</body>')
+  return {template, scripts:[js]}
+}
+
+export async function renderPage(root = runtime) {
+  const [{template, scripts}, bridge] = await Promise.all([
+    readView(root), readFile(new URL('./bridge.js', import.meta.url),'utf8')
+  ])
+  const script = source => '<script>' + source.replace(/<\/script/gi, '<\\/script') + '</script>'
+  return template.replace('</body>', () =>
+    script(bridge.replace('__RELAY_VERSION__', version)) + scripts.map(script).join('') + '</body>')
 }
 
 async function manager(path, body) {
@@ -90,12 +103,25 @@ const failed = text => ({isError:true, content:[{type:'text',text}]})
 const invalid = () => { throw Object.assign(new Error('Invalid parameters'), {code:-32602}) }
 const deviceId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-export function makeHandler(request = manager, page = renderPage) {
+export function makeHandler(request = manager, root = runtime) {
   // The widget receives this handle only with a successful status read.
   // It is neither a Relay login token nor an approval code for an iPhone.
   const confirmation = randomUUID()
   async function call({name, arguments:args = {}}) {
     if (!args || typeof args !== 'object' || Array.isArray(args)) invalid()
+    if (name === 'pairing_view') {
+      if (Object.keys(args).length !== 2 || args.confirmation !== confirmation ||
+          typeof args.version !== 'string' || !/^\d{1,8}\.\d{1,8}\.\d{1,8}$/.test(args.version)) invalid()
+      try {
+        // Only fixed assets from the installed app. Never interpolate status or release notes into code.
+        const assets = await readView(root)
+        const {update} = await request('status')
+        if (update?.current === args.version && !update.busy &&
+            assets.template.includes('<meta name="relay-version" content="' + args.version + '">'))
+          return {content:[], _meta:{relay:assets}}
+      } catch { /* The installer may still be switching directories. */ }
+      return failed('新版界面尚未就绪。')
+    }
     if (name === 'relay_update') {
       const {action,id}=args
       if (Object.keys(args).length!==3 || args.confirmation!==confirmation || typeof id!=='string' ||
@@ -145,7 +171,7 @@ export function makeHandler(request = manager, page = renderPage) {
       case 'resources/templates/list': return {resourceTemplates:[]}
       case 'resources/read':
         if (params.uri !== uri) invalid()
-        return {contents:[{uri, mimeType:resource.mimeType, text:await page(),
+        return {contents:[{uri, mimeType:resource.mimeType, text:await renderPage(root),
           _meta:{ui:{prefersBorder:false, csp:{connectDomains:[], resourceDomains:[]}}}}]}
       case 'tools/call': return call(params)
       default: throw Object.assign(new Error('Method not found'), {code:-32601})

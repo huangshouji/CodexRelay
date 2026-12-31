@@ -1,4 +1,6 @@
 'use strict'
+const uiVersion = document.querySelector('meta[name="relay-version"]').content
+const embedded = typeof relaySidebarRequest === 'function'
 const $ = id => document.getElementById(id)
 const el = (kind, cls, text) => {
   const n = document.createElement(kind)
@@ -210,7 +212,7 @@ function showUpdate(value) {
     note = 'GitHub 正式版 v' + latest + ' · ' + date(checkedAt) + ' 检查'
   } else if (phase === 'succeeded') {
     title = '已升级至 v' + current
-    note = '设备无需重新配对。重新打开管理页即可加载新版界面。'
+    note = '设备无需重新配对。'
   } else if (busy && target) {
     note = '目标版本 v' + target + ' · 完成后会自动重新连接。'
   }
@@ -290,13 +292,60 @@ function render(data){
   countdown()
 }
 
-async function refresh(force = false) {
-  if (!force && (document.hidden || inFlight || decisions.size)) return
+let retryViewAt = 0, disposed = false
+function canSwitchView() {
+  return !disposed && !decisions.size && !updatePending && !$('editor').open && !$('confirm').open
+}
+async function syncView(update, n, manual) {
+  const current = update?.current
+  if (!current || (!manual && current === uiVersion)) return
+  if (update.busy || !canSwitchView()) {
+    if (manual) toast('请等当前操作完成后再刷新')
+    return
+  }
+  const note = $('update-note')
+  const retry = '暂时无法加载新版界面，稍后将自动重试。也可以点击「刷新」。'
+  if (current !== uiVersion) {
+    $('update-panel').hidden = false
+    $('update-title').textContent = '正在加载 v' + current + ' 界面…'
+    note.textContent = '设备无需重新配对。'
+    if (!manual && Date.now() < retryViewAt) {
+      note.textContent = retry
+      return
+    }
+  }
+  try {
+    if (embedded) {
+      const view = await api('view', {version:current})
+      if (seq !== n || !canSwitchView()) return
+      relaySidebarMount(view, current)
+    } else {
+      // During an app directory swap the running process and disk can briefly differ.
+      if (current !== uiVersion) {
+        const page = await fetch('/', {cache:'no-store', credentials:'omit', redirect:'error', signal:AbortSignal.timeout(10000)})
+        if (!page.ok || !(await page.text()).includes('<meta name="relay-version" content="' + current + '">'))
+          throw new Error('新版界面尚未就绪。')
+        if (seq !== n || !canSwitchView()) return
+      }
+      location.reload()
+    }
+    dispose()
+  } catch {
+    if (seq !== n) return
+    retryViewAt = Date.now() + 10000
+    if (current === uiVersion) toast('刷新失败，请稍后重试或重新打开配对管理')
+    else note.textContent = retry
+  }
+}
+async function refresh(force = false, manual = false) {
+  if (disposed || (!force && (inFlight || decisions.size || (document.hidden && !embedded)))) return
   const n = ++seq
   inFlight = true
   try {
     const data = await api('status')
-    if (n === seq) render(data)
+    if (n !== seq) return
+    render(data)
+    await syncView(data.update, n, manual)
   } catch (e) {
     if (n !== seq) return
     if (Date.now() < reconnectUntil) {
@@ -315,12 +364,34 @@ async function refresh(force = false) {
     lastView = null
   } finally { if (n === seq) inFlight = false }
 }
-$('refresh').onclick = () => refresh(true)
+$('refresh').onclick = async () => {
+  const button = $('refresh'), label = $('refresh-label')
+  button.disabled = true
+  label.textContent = '刷新中…'
+  try { await refresh(true, true) }
+  finally {
+    label.textContent = '刷新'
+    button.disabled = false
+  }
+}
 $('copy').onclick = async () => {
   try { await navigator.clipboard.writeText(address); toast('已复制手机网址') }
   catch { toast(address) }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(true) })
-setInterval(refresh, 2000)
-setInterval(countdown, 1000)
+const poll = setInterval(refresh, 2000)
+const clock = setInterval(countdown, 1000)
+function wake() { if (!document.hidden) refresh() }
+document.addEventListener('visibilitychange', wake)
+window.addEventListener('pageshow', wake)
+window.addEventListener('focus', wake)
+function dispose() {
+  disposed = true
+  seq++
+  clearInterval(poll)
+  clearInterval(clock)
+  clearTimeout(tick)
+  document.removeEventListener('visibilitychange', wake)
+  window.removeEventListener('pageshow', wake)
+  window.removeEventListener('focus', wake)
+}
 refresh(true)
