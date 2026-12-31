@@ -1,0 +1,136 @@
+// Stdio MCP App for the Windows user's local Relay. No thread or shell APIs.
+import { readFileSync, realpathSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { randomUUID } from 'node:crypto'
+import { pathToFileURL } from 'node:url'
+
+const runtime = join(process.env.LOCALAPPDATA,'CodexRelay','app')
+const origin = 'http://127.0.0.1:17592'
+const title = '配对管理'
+const version = JSON.parse(readFileSync(new URL('./.codex-plugin/plugin.json', import.meta.url))).version
+const logo = 'data:image/png;base64,' + readFileSync(new URL('./assets/relay.png', import.meta.url), 'base64')
+const icons = [{src:logo, mimeType:'image/png', sizes:['180x180']}]
+const serverInfo = {name:'relay-pairing', title, version}
+const uri = 'ui://relay/pairing-' + version + '.html'
+const resource = {uri, name:'pairing', title, mimeType:'text/html;profile=mcp-app'}
+const readOnly = {readOnlyHint:true, destructiveHint:false, openWorldHint:false, idempotentHint:true}
+const noArgs = {type:'object', properties:{}, additionalProperties:false}
+const actions = ['approve','reject','remove','revoke-all']
+const visibility = ['app']
+const entrypoints = [{type:'global'}]
+const tools = [
+  {
+    name:'pairing', title, icons, description:'打开本机的 iPhone 配对管理页。', inputSchema:noArgs,
+    annotations:{...readOnly, title},
+    _meta:{ui:{resourceUri:uri, visibility, entrypoints}, 'openai/ui':{entrypoints}}
+  },
+  {
+    name:'pairing_status', title:'刷新配对状态', description:'仅供配对管理页读取本机设备状态。',
+    inputSchema:noArgs, annotations:readOnly, _meta:{ui:{visibility}}
+  },
+  {
+    name:'pairing_action', title:'更改设备配对', description:'仅在用户点击配对管理页中的操作时使用。',
+    inputSchema:{type:'object', properties:{
+      action:{type:'string', enum:actions}, id:{type:'string'}, confirmation:{type:'string'}
+    }, required:['action','id','confirmation'], additionalProperties:false},
+    annotations:{readOnlyHint:false, destructiveHint:true, openWorldHint:false, idempotentHint:false},
+    _meta:{ui:{visibility}}
+  }
+]
+
+// Serve the same page as the local manager without framing it or enabling CORS.
+// QR codes are rendered offline from the local status response. State is always live.
+export async function renderPage(root = runtime) {
+  const asset = (file, encoding = 'utf8') => readFile(join(root, 'manager', file), encoding)
+  const [html, css, js, qr, bridge, icon] = await Promise.all([
+    asset('index.html'), asset('manage.css'), asset('manage.js'), asset('qrcode.js'),
+    readFile(new URL('./bridge.js', import.meta.url),'utf8'),
+    readFile(join(root, 'public', 'icon.svg'),'base64')
+  ])
+  const script = source => '<script>' + source.replace(/<\/script/gi, '<\\/script') + '</script>'
+  return html.replace(/<title>.*?<\/title>/, '<title>' + title + '</title>')
+    .replaceAll('/logo.svg', 'data:image/svg+xml;base64,' + icon)
+    .replace('<script src="/qrcode.js" defer></script>', '')
+    .replace('<link rel="stylesheet" href="/manage.css">', () => '<style>' + css + '</style>')
+    .replace('<script src="/manage.js" defer></script>', '')
+    .replace('</body>', () => script(bridge.replace('__RELAY_VERSION__', version)) + script(qr) + script(js) + '</body>')
+}
+
+async function manager(path, body) {
+  const response = await fetch(origin + '/' + path, {
+    method:body ? 'POST' : 'GET', redirect:'error', signal:AbortSignal.timeout(9500),
+    headers:{Origin:origin, 'Content-Type':'application/json', 'X-Relay-Manager':'1'},
+    body:body && JSON.stringify(body)
+  })
+  if (!response.ok) throw new Error('Relay unavailable')
+  return response.json()
+}
+
+const failed = text => ({isError:true, content:[{type:'text',text}]})
+const invalid = () => { throw Object.assign(new Error('Invalid parameters'), {code:-32602}) }
+const deviceId = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+export function makeHandler(request = manager, page = renderPage) {
+  // The widget receives this handle only with a successful status read.
+  // It is neither a Relay login token nor an approval code for an iPhone.
+  const confirmation = randomUUID()
+  async function call({name, arguments:args = {}}) {
+    if (!args || typeof args !== 'object' || Array.isArray(args)) invalid()
+    if (name === 'pairing_action') {
+      const {action,id} = args
+      if (Object.keys(args).length !== 3 || args.confirmation !== confirmation ||
+          !actions.includes(action) || typeof id !== 'string' ||
+          !(action === 'revoke-all' ? id === 'all' : deviceId.test(id))) invalid()
+      try {
+        await request(action, {id})
+        return {content:[], _meta:{relay:{ok:true}}}
+      } catch { return failed('操作未完成，请刷新后检查设备状态。') }
+    }
+    if (Object.keys(args).length) invalid()
+    if (name === 'pairing') return {content:[]}
+    if (name !== 'pairing_status') invalid()
+    try {
+      const relay = await request('status')
+      return {content:[], _meta:{relay, confirmation}}
+    } catch { return failed('无法连接本机 Relay 服务。') }
+  }
+  return async (method, params = {}) => {
+    switch (method) {
+      case 'initialize': {
+        const supported = ['2024-11-05','2025-03-26','2025-06-18','2025-11-25']
+        return {protocolVersion:supported.includes(params.protocolVersion) ? params.protocolVersion : supported.at(-1),
+          capabilities:{tools:{},resources:{}}, serverInfo}
+      }
+      case 'ping': return {}
+      case 'tools/list': return {tools}
+      case 'resources/list': return {resources:[resource]}
+      case 'resources/templates/list': return {resourceTemplates:[]}
+      case 'resources/read':
+        if (params.uri !== uri) invalid()
+        return {contents:[{uri, mimeType:resource.mimeType, text:await page(),
+          _meta:{ui:{prefersBorder:false, csp:{connectDomains:[], resourceDomains:[]}}}}]}
+      case 'tools/call': return call(params)
+      default: throw Object.assign(new Error('Method not found'), {code:-32601})
+    }
+  }
+}
+
+if (process.argv[1] && pathToFileURL(realpathSync(process.argv[1])).href === import.meta.url) {
+  const handle = makeHandler()
+  const send = msg => process.stdout.write(JSON.stringify({jsonrpc:'2.0',...msg}) + '\n')
+  createInterface({input:process.stdin, crlfDelay:Infinity}).on('line', async line => {
+    let msg
+    try { msg = JSON.parse(line) }
+    catch { return send({id:null, error:{code:-32700,message:'Parse error'}}) }
+    if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string')
+      return send({id:null,error:{code:-32600,message:'Invalid request'}})
+    if (msg.id == null) return
+    try { send({id:msg.id, result:await handle(msg.method,msg.params)}) }
+    catch (e) {
+      const known = [-32601,-32602].includes(e.code)
+      send({id:msg.id, error:{code:known ? e.code : -32603, message:known ? e.message : 'Relay unavailable'}})
+    }
+  })
+}

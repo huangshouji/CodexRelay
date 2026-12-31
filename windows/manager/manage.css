@@ -1,0 +1,98 @@
+:root{
+  color-scheme:light dark;
+  --bg:#f7f8f8;--paper:#fff;--text:#17211e;--muted:#626c69;--dim:#747d7b;
+  --line:#e2e6e5;--soft:#eff2f1;--green:#08745d;--wash:#def5ec;--red:#ae3731;--warn:#8b5213;
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC',system-ui,sans-serif;
+  color:var(--text);background:var(--bg);-webkit-font-smoothing:antialiased
+}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#171918;--paper:#212423;--text:#eef2f1;--muted:#bcc5c3;--dim:#a1aba8;
+    --line:#373c3b;--soft:#2c312f;--green:#7edbc6;--wash:#183f36;--red:#ff9790;--warn:#ffcd85}
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body,h1,h2,p,ol{margin:0}
+button{font:inherit;font-size:13px;color:inherit;background:none;cursor:pointer;border:0;font-weight:550;border-radius:10px;padding:8px 11px}
+button:hover{background:var(--soft)}
+button:disabled{cursor:default;opacity:.55}
+button:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.symbols{position:absolute}
+.icon{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linejoin:round;stroke-linecap:round;flex-shrink:0}
+main{width:min(100%,740px);margin:auto;padding:22px clamp(16px,5vw,38px) 32px}
+header,.brand,.host,.heading,.buttons,.device,.note,#copy,#network,#refresh,.detail{display:flex;align-items:center}
+header{gap:9px;margin-bottom:28px}
+.brand{margin-right:auto;gap:8px;font-size:19px;font-weight:690;letter-spacing:-.6px}
+#network{gap:6px;font-size:12px;color:var(--muted)}
+#network:before{content:"";background:var(--dim);width:7px;height:7px;border-radius:50%}
+#network.online:before{background:#16a27b;box-shadow:0 0 0 3px var(--wash)}
+#network.off:before{background:#e8a447}
+#refresh{padding:7px;color:var(--muted);margin-right:-6px}
+h1{font-size:29px;letter-spacing:-.7px;line-height:1.28}
+h2{font-size:17px;line-height:1.4;font-weight:640}
+.host{gap:7px;color:var(--muted);font-size:13px;margin:7px 0 20px;overflow-wrap:anywhere}
+#host{min-width:0}
+#version{font-size:12px;letter-spacing:.2px;white-space:nowrap;background:var(--soft);border-radius:6px;padding:2px 7px;font-variant-numeric:tabular-nums}
+#version:empty{display:none}
+.panel,dialog{background:var(--paper);border:1px solid var(--line);border-radius:20px;box-shadow:0 2px 4px #00000003}
+.connect{display:flex;align-items:center;gap:clamp(20px,5vw,38px);padding:23px}
+.qr{flex:none;border:1px solid #e3eae7;background:white;border-radius:16px;padding:3px;box-shadow:0 0 0 5px var(--bg)}
+.qr img{display:block;image-rendering:pixelated;width:min(175px,55vw);height:auto}
+ol{list-style:none;padding:0;counter-reset:seq;margin:15px 0;display:grid;gap:10px}
+li{display:flex;font-size:14px;gap:9px;align-items:flex-start}
+li:before{counter-increment:seq;content:counter(seq);display:grid;place-items:center;flex:none;width:20px;height:20px;color:var(--green);border-radius:50%;background:var(--wash);font-size:12px;font-weight:600}
+#copy{color:var(--green);background:var(--wash);gap:7px}
+#copy:hover{filter:brightness(.96)}
+#copy .icon{width:15px;height:15px}
+#tip,.note{color:var(--muted);font-size:12px;line-height:1.7;margin:11px 3px 0}
+.note{gap:7px;align-items:flex-start;margin-top:15px}
+.note .icon{width:15px;height:15px;margin-top:2px}
+.heading{gap:8px;margin:25px 2px 12px;min-height:30px}
+#count{color:var(--muted);font-size:12px;font-weight:600;background:var(--soft);padding:1px 7px;border-radius:12px}
+#all{margin-left:auto;color:var(--red);padding:5px}
+.device{gap:13px;padding:17px 18px}
+.device+.device{border-top:1px solid var(--line)}
+.badge{border-radius:12px;flex:none;display:grid;place-items:center;background:var(--soft);color:var(--muted);width:40px;height:40px}
+.badge .icon{width:22px;height:22px}
+.info{flex:1;min-width:0;overflow-wrap:anywhere}
+.info strong{font-size:14px;font-weight:590}
+.detail{font-size:12px;color:var(--muted);margin-top:3px;flex-wrap:wrap;gap:2px 8px}
+.remove{color:var(--muted);border:1px solid var(--line);flex:none;padding:6px 11px}
+.remove:hover{color:var(--red)}
+#requests:not(:empty)~.connect,#requests:not(:empty)~#tip{display:none}
+.request{padding:20px 22px;margin-top:12px;border-color:var(--green)}
+.request .device{padding:0}
+.request .badge{color:var(--green);background:var(--wash)}
+.number{font-size:36px;letter-spacing:.09em;text-align:center;font-weight:570;font-variant-numeric:tabular-nums;color:var(--green);padding:21px 0 5px}
+.request p{font-size:13px;text-align:center;color:var(--muted)}
+.buttons{justify-content:flex-end;gap:8px;margin-top:19px}
+.buttons button{background:var(--soft);padding:9px 16px;font-size:14px}
+.request .buttons button{flex:1}
+.buttons .approve{background:#08755e;color:#fff}
+.buttons .danger{background:#b6342d;color:#fff}
+dialog{padding:22px;width:min(calc(100% - 30px),380px);color:var(--text)}
+dialog p{color:var(--muted);margin-top:12px;font-size:14px;overflow-wrap:anywhere}
+dialog::backdrop{background:#12221d66;backdrop-filter:blur(3px)}
+#error{color:var(--warn);margin:0 0 16px;font-size:13px;overflow-wrap:anywhere}
+#toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);color:var(--bg);background:var(--text);border-radius:14px;font-size:14px;max-width:92%;width:max-content;padding:10px 16px}
+@media(max-width:515px){
+  .connect{flex-direction:column;padding:20px 18px;gap:18px}
+  .instructions{width:100%}
+  .instructions h2{text-align:center;font-size:16px}
+  #copy{justify-content:center;width:100%}
+  .qr img{width:min(158px,53vw)}
+  header{margin-bottom:19px}
+  main{padding-top:15px}
+  .device{gap:10px;padding:14px}
+  h1{font-size:25px}
+}
+.routes {display:flex;gap:4px;background:var(--soft);padding:4px;border-radius:13px}
+.routes button {flex:1;color:var(--muted);padding:8px 6px}
+.routes [aria-pressed=true] {color:var(--green);background:var(--paper);box-shadow:0 1px 4px #0a23151a}
+#health {margin:12px 3px 16px;font-size:13px;color:var(--muted)}
+#phone-url {font-size:13px;overflow-wrap:anywhere;margin:12px 3px;color:var(--green)}
+#certificate {font-size:12px;background:var(--soft);border-radius:12px;padding:12px 15px}
+summary {cursor:pointer;font-weight:600}
+#fingerprint {display:block;overflow-wrap:anywhere;margin:8px 0;font:12px/1.6 Consolas,monospace}
+#certificate p {margin:0;color:var(--muted)}
+#requests:not(:empty)~#detail {display:none}
+#qr{max-width:100%;height:auto}

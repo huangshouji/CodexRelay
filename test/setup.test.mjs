@@ -8,12 +8,14 @@ import { State } from '../lib/state.mjs'
 
 test('finds non-default Node, Codex and Tailscale installations and honors explicit choices',()=>{
   const dir = '/tools with spaces'
-  const candidates = ['/usr/local/bin/node',dir+'/codex','/Applications/Tailscale.app/Contents/MacOS/Tailscale','/custom/codex']
+  const node = join('/usr/local/bin','node')
+  const cli = join(dir,'codex')
+  const candidates = [node,cli,join('/Applications','Tailscale.app/Contents/MacOS/Tailscale'),'/custom/codex']
   const options = {env:{PATH:dir+':.'}, user:'/demo', execPath:'/node/22/bin/node',
-    exists:p=>candidates.includes(p),real:p=>p.endsWith('/node')?'/node/22/bin/node':p}
+    exists:p=>candidates.includes(p),real:p=>p===node?'/node/22/bin/node':p}
   const tools=findTools(options)
-  assert.equal(tools.node,'/usr/local/bin/node')
-  assert.equal(tools.codex,dir+'/codex')
+  assert.equal(tools.node,node)
+  assert.equal(tools.codex,cli)
   assert.equal(tools.tailscale,candidates[2])
   assert.ok(!tools.path.split(':').includes('.'))
   options.env.RELAY_CODEX = '/custom/codex'

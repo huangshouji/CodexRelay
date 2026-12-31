@@ -1,5 +1,7 @@
 # Codex Relay
 
+Windows 用户请查看 [Windows 预览版安装与配对指南](windows/README.md)。以下说明适用于 macOS。
+
 [下载最新版](https://github.com/huangshouji/CodexRelay/releases/latest) · [English](README.en.md) · [更新记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md) · [报告安全问题](SECURITY.md)
 
 在 Mac 上开始一项 Codex 任务，出门后用 iPhone 查看进度、补充指令，回到电脑再继续。手机通过 Tailscale 访问自己的 Mac，消息进入原会话队列，项目文件和执行环境留在 Mac 上。

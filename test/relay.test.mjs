@@ -58,7 +58,8 @@ test('one-use PIN expires, locks on five bad attempts, token is device-bound, pe
   assert.throws(() => state.pair(pin,'phone'), {status:403})
   const saved = new State(dir)
   const header = 'Bearer ' + token
-  assert.equal(statSync(state.file).mode & 0o777, 0o600)
+  // Windows uses directory ACLs instead of POSIX owner permission bits.
+  if (process.platform !== 'win32') assert.equal(statSync(state.file).mode & 0o777, 0o600)
   assert.ok(!readFileSync(state.file,'utf8').includes(token))
   assert.equal(saved.authenticate(header,'mac'),null)
   assert.ok(saved.authenticate(header,'phone'))

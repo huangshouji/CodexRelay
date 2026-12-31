@@ -1,5 +1,7 @@
 # Codex Relay
 
+For Windows, see the [Windows preview guide (Chinese)](windows/README.md). The instructions below cover macOS.
+
 [简体中文](README.md) · [Releases](https://github.com/huangshouji/CodexRelay/releases/latest) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 Continue a Codex conversation from your iPhone while the original workspace and execution stay on your Mac. Browse threads, read recent turns, queue text, cancel a pending Relay message, or reopen the thread on the Mac. The interface is in Simplified Chinese.

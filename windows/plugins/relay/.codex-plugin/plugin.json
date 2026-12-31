@@ -1,0 +1,27 @@
+{
+  "name": "relay",
+  "version": "1.5.0-win.1",
+  "description": "在这台 Windows 电脑上管理手机接力，用 iPhone 通过本地局域网或 Tailscale 继续 Codex 会话。",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "手机接力",
+    "shortDescription": "扫码配对与局域网手机接力",
+    "longDescription": "打开「配对管理」，用 iPhone 在同一局域网内扫码，核对证书和六位数字后允许连接。可查看设备或撤销授权。支持选配 Tailscale。",
+    "category": "Productivity",
+    "capabilities": [
+      "Read",
+      "Write"
+    ],
+    "defaultPrompt": [
+      "打开配对管理",
+      "把当前会话接到手机。",
+      "查看手机接力状态。"
+    ],
+    "brandColor": "#087A72",
+    "websiteURL": "http://127.0.0.1:17592/",
+    "composerIcon": "./assets/relay.png",
+    "logo": "./assets/relay.png"
+  },
+  "onboardingSkill": "./skills/pair/SKILL.md"
+}

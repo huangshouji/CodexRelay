@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>配对管理 · Relay</title>
+<link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/manage.css">
+<script src="/qrcode.js" defer></script>
+<script src="/manage.js" defer></script>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" class="symbols" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="copy-icon" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2.5"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/></symbol>
+  <symbol id="rotate" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M20 11a8.1 8.1 0 0 0-14-4M4 13a8.1 8.1 0 0 0 14 4"/></symbol>
+  <symbol id="phone" viewBox="0 0 24 24"><rect x="5.5" y="1.8" width="13" height="20.4" rx="3"/><path d="M10 4h4m-3 15.4h2"/></symbol>
+  <symbol id="mac" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M8 21h8m-4-4v4"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4m-4 4v3"/></symbol>
+</svg>
+<main>
+  <header>
+    <div class="brand"><img src="/logo.svg" width="27" height="27" alt="">Relay</div>
+    <span id="network" role="status">正在连接</span>
+    <button id="refresh" title="刷新状态" aria-label="刷新状态"><svg class="icon"><use href="#rotate"/></svg></button>
+  </header>
+  <h1>配对管理</h1>
+  <div class="host">
+    <svg class="icon"><use href="#mac"/></svg><span id="host">本机</span>
+    <span id="version">Windows · v1.5.0</span>
+  </div>
+  <div class="routes" aria-label="访问方式">
+    <button id="lan" aria-pressed="true">局域网</button>
+    <button id="tail" aria-pressed="false">Tailscale</button>
+  </div>
+  <p id="health" role="status"></p>
+  <div id="error" role="alert" hidden></div>
+  <section id="requests" aria-label="待确认的请求" aria-live="polite"></section>
+  <section class="panel connect" id="connect">
+    <div class="qr"><img width="182" height="182" id="qr" alt="用 iPhone 相机扫描，打开 Relay 私网网址"></div>
+    <div class="instructions">
+      <h2 id="action-title">配对 iPhone</h2>
+      <ol>
+        <li id="scan">连接同一路由器的 Wi-Fi，扫码打开。</li>
+        <li id="apply">在手机上轻点「请求配对」。</li>
+        <li id="compare">核对两端的数字，在这里允许配对。</li>
+      </ol>
+      <button id="copy" disabled><svg class="icon"><use href="#copy-icon"/></svg><span>复制手机网址</span></button>
+    </div>
+  </section>
+  <div id="detail"><div id="phone-url"></div>
+    <details id="certificate" open>
+      <summary>局域网证书 · SHA-256</summary>
+      <code id="fingerprint"></code>
+      <p>请在手机的证书详情中核对指纹。无法核对或不一致时，请停止连接，改用 Tailscale。</p>
+    </details>
+    <p id="tip">两种入口分别配对。局域网授权绑定手机 IP，地址改变后需重新配对。</p>
+  </div>
+  <section>
+    <div class="heading">
+      <h2>已配对设备</h2><span id="count">0</span>
+      <button id="all" hidden>全部解除</button>
+    </div>
+    <div id="sessions" class="panel"></div>
+    <p class="note"><svg class="icon"><use href="#lock"/></svg><span>授权有效期为 30 天。配对后，设备可读取本机 Codex 会话并提交任务。仅允许你本人发起的请求。</span></p>
+  </section>
+</main>
+<dialog id="confirm">
+  <h2 id="dialog-title"></h2>
+  <p id="dialog-body"></p>
+  <div class="buttons"><button id="no">取消</button><button id="yes" class="danger">解除配对</button></div>
+</dialog>
+<div id="toast" role="status" hidden></div>
+</body>
+</html>
