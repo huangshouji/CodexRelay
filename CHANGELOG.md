@@ -1,5 +1,12 @@
 # 版本记录
 
+## [1.9.2](https://github.com/huangshouji/CodexRelay/releases/tag/v1.9.2) · 2026-12-31
+
+- 手机前端全面打磨：新增纯 DOM（零 `innerHTML`）完整 Markdown 渲染（标题、列表、引用、横向滚动表格、代码块复制反馈、安全 `http/https` 链接）、页内确认弹窗、骨架屏加载、搜索清空与筛选重置、实时连接状态与手动重连、「新消息」浮标及 iOS 软键盘安全区适配；标题与 PWA 清单统一为 `CodexRelay`。
+- 会话列表与桌面 Codex 对齐：通过只读 `project/list` 与原生 `thread.section` 分组，采用卡片分区展示「置顶」、桌面真实项目（按桌面顺序）与「未归属项目」，支持组头折叠记忆与快捷置顶。
+- 会话详情支持安全图片与本地文件查看：新增按会话隔离的 capability 媒体接口（`GET /api/threads/:id/media/:mediaId`），覆盖用户本地图片/延迟图、`imageView`/`imageGeneration` 与 Markdown 本地文件链接，支持内联大图预览（灯箱）、纯文本预览弹窗与鉴权下载，同时屏蔽 `.env`、密钥、证书与配对配置等敏感文件。
+- Windows v1.7.0+ 和 macOS v1.5.0+ 均可直接一键升级，保留现有配对和 Tailscale 配置，失败时自动回退。
+
 ## [1.9.1](https://github.com/huangshouji/CodexRelay/releases/tag/v1.9.1) · 2026-12-31
 
 - 修复 Windows v1.7.0–v1.8.1 一键升级到 v1.9.0 失败的问题：打包时自动在发行包 `windows/` 目录内补齐共享模块与前端资源，旧版升级器无需手动运行 `prepare.ps1 -Update` 即可直接一键升级。源码仓库仍保持单一真源去重结构。

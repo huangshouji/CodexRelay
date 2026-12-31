@@ -1,0 +1,333 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+
+const html = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8')
+const script = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8')
+
+function createStubDom() {
+  const elements = new Map()
+  function makeNode(tag, isSvg = false) {
+    const children = []
+    const attrs = new Map()
+    const classes = new Set()
+    const node = {
+      tag: tag.toLowerCase(),
+      isSvg,
+      children,
+      attrs,
+      className: '',
+      hidden: false,
+      disabled: false,
+      value: '',
+      textContent: '',
+      title: '',
+      open: false,
+      style: {},
+      selectedOptions: [{ text: '全部项目' }],
+      parentElement: { classList: { toggle() {}, add() {}, remove() {} } },
+      classList: {
+        add: (...c) => c.forEach(x => classes.add(x)),
+        remove: (...c) => c.forEach(x => classes.delete(x)),
+        toggle: (c, force) => {
+          const on = force === undefined ? !classes.has(c) : !!force
+          if (on) classes.add(c); else classes.delete(c)
+          return on
+        },
+        contains: c => classes.has(c)
+      },
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+      getAttribute: k => attrs.get(k) ?? null,
+      addEventListener() {},
+      removeEventListener() {},
+      querySelector: () => null,
+      append: (...items) => {
+        for (const item of items) {
+          children.push(typeof item === 'string' ? { tag: '#text', textContent: item } : item)
+        }
+      },
+      replaceChildren: (...items) => {
+        children.length = 0
+        node.append(...items)
+      },
+      close() { node.open = false },
+      showModal() { node.open = true },
+      focus() {},
+      blur() {}
+    }
+    Object.defineProperty(node, 'innerHTML', {
+      set() { throw new Error('innerHTML is forbidden') },
+      get() { return '' }
+    })
+    return node
+  }
+  const get = id => {
+    if (!elements.has(id)) elements.set(id, makeNode('div'))
+    return elements.get(id)
+  }
+  const doc = {
+    hidden: false,
+    title: '',
+    documentElement: makeNode('html'),
+    body: makeNode('body'),
+    getElementById: get,
+    createElement: tag => makeNode(tag, false),
+    createElementNS: (_, tag) => makeNode(tag, true),
+    addEventListener() {},
+    removeEventListener() {}
+  }
+  return { doc, get }
+}
+
+function loadApp() {
+  const { doc, get } = createStubDom()
+  const context = {
+    document: doc,
+    window: { addEventListener() {}, visualViewport: null, innerHeight: 844 },
+    location: { hash: '', reload() {} },
+    history: { replaceState() {}, pushState() {}, back() {}, state: null },
+    navigator: { onLine: true, standalone: false, clipboard: { writeText: async () => {} } },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    matchMedia: () => ({ matches: true }),
+    Option: function(text, value) { return { text, value } },
+    URL,
+    AbortController,
+    ReadableStream: undefined,
+    fetch: async () => ({ ok: false, status: 500, json: async () => ({}) }),
+    setTimeout: () => 0,
+    clearTimeout() {},
+    setInterval: () => 0,
+    clearInterval() {},
+    requestAnimationFrame: fn => fn(),
+    addEventListener() {},
+    confirm: () => true
+  }
+  runInNewContext(script + '\n;globalThis.__test = { richText, safeHref, showFilter, projectKey, buildGroups, formatTime, isPinned }', context)
+  return { ...context.__test, get }
+}
+
+function findAll(node, pred, out = []) {
+  if (!node || typeof node !== 'object') return out
+  if (pred(node)) out.push(node)
+  for (const child of node.children || []) findAll(child, pred, out)
+  return out
+}
+
+function textOf(node) {
+  if (!node) return ''
+  if (node.tag === '#text') return node.textContent
+  if (node.children?.length) return node.children.map(textOf).join('')
+  return node.textContent || ''
+}
+
+test('public/index.html complies with strict CSP and provides every DOM ID referenced by app.js', () => {
+  const scriptTags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)]
+  assert.equal(scriptTags.length, 1)
+  assert.match(scriptTags[0][1], /src="\/app\.js"/)
+  assert.equal(scriptTags[0][2].trim(), '')
+  assert.doesNotMatch(html, /\son[a-z]+\s*=/i)
+  assert.doesNotMatch(script, /\.innerHTML\b|outerHTML\b|document\.write\b/)
+
+  const htmlIds = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]))
+  const referencedIds = [...new Set([...script.matchAll(/\$\('([^']+)'\)/g)].map(m => m[1]))]
+  const missing = referencedIds.filter(id => !htmlIds.has(id))
+  assert.deepEqual(missing, [], 'Missing IDs in index.html: ' + missing.join(', '))
+})
+
+test('richText renders headings, lists, blockquotes, tables, rules, code blocks, and safe links', () => {
+  const { richText } = loadApp()
+  const md = [
+    '# Title **Bold**',
+    '',
+    'Paragraph with `code`, *em*, ~~old~~, and [docs](https://example.com/a?b=1).',
+    '',
+    '> Quote line 1',
+    '> Quote line 2',
+    '',
+    '- Item A',
+    '- Item B',
+    '',
+    '1. First',
+    '2. Second',
+    '',
+    '---',
+    '',
+    '| Col 1 | Col 2 |',
+    '| --- | ---: |',
+    '| `a` | **b** |',
+    '',
+    '````js',
+    '```inner```',
+    'const x = 1',
+    '````',
+    '',
+    '```py',
+    'print(1)'
+  ].join('\n')
+  const tree = richText(md)
+
+  assert.equal(findAll(tree, n => n.className === 'md-h1').length, 1)
+  assert.equal(textOf(findAll(tree, n => n.className === 'md-h1')[0]), 'Title Bold')
+  assert.equal(findAll(tree, n => n.tag === 'blockquote' && n.className === 'md-quote').length, 1)
+  assert.equal(findAll(tree, n => n.tag === 'ul').length, 1)
+  assert.equal(findAll(tree, n => n.tag === 'ol').length, 1)
+  assert.equal(findAll(tree, n => n.tag === 'hr').length, 1)
+  assert.equal(findAll(tree, n => n.className === 'table-wrap').length, 1)
+  assert.equal(findAll(tree, n => n.tag === 'th').length, 2)
+  assert.equal(findAll(tree, n => n.tag === 'td').length, 2)
+  assert.equal(findAll(tree, n => n.tag === 'strong').length, 2)
+  assert.equal(findAll(tree, n => n.tag === 'em').length, 1)
+  assert.equal(findAll(tree, n => n.tag === 'del').length, 1)
+
+  const links = findAll(tree, n => n.tag === 'a')
+  assert.equal(links.length, 1)
+  assert.equal(links[0].getAttribute('href'), 'https://example.com/a?b=1')
+  assert.equal(links[0].getAttribute('target'), '_blank')
+  assert.equal(links[0].getAttribute('rel'), 'noopener noreferrer')
+
+  const pres = findAll(tree, n => n.tag === 'pre')
+  assert.equal(pres.length, 2)
+  assert.equal(pres[0].textContent, '```inner```\nconst x = 1')
+  assert.equal(pres[1].textContent, 'print(1)')
+})
+
+test('richText neutralizes HTML and unsafe URL schemes', () => {
+  const { richText, safeHref } = loadApp()
+  for (const bad of ['javascript:alert(1)', 'data:text/html,<script>', 'file:///etc/passwd', 'vbscript:msg']) {
+    assert.equal(safeHref(bad), null)
+  }
+  assert.equal(safeHref('https://github.com/huangshouji/CodexRelay'), 'https://github.com/huangshouji/CodexRelay')
+  assert.equal(safeHref('http://127.0.0.1:17592/'), 'http://127.0.0.1:17592/')
+
+  const malicious = [
+    '<script>alert(1)</script>',
+    '<img src=x onerror=alert(1)>',
+    '[x](javascript:alert(1))',
+    '[y](data:text/html,hi)',
+    '[z](file:///etc/passwd)',
+    '`[notlink](https://example.com)`'
+  ].join('\n\n')
+  const tree = richText(malicious)
+  assert.equal(findAll(tree, n => n.tag === 'script' || n.tag === 'img' || n.tag === 'a').length, 0)
+  const fullText = textOf(tree)
+  assert.ok(fullText.includes('<script>alert(1)</script>'))
+  assert.ok(fullText.includes('[x](javascript:alert(1))'))
+})
+
+test('showFilter handles both POSIX and Windows project paths', () => {
+  const { showFilter, get } = loadApp()
+  const select = get('projects')
+  const label = get('filter-name')
+
+  select.value = '/Users/dev/CodexRelay/'
+  showFilter()
+  assert.equal(label.textContent, 'CodexRelay')
+
+  select.value = 'C:\\Users\\hsj\\Documents\\CodexRelay\\'
+  showFilter()
+  assert.equal(label.textContent, 'CodexRelay')
+
+  select.value = ''
+  select.selectedOptions = [{ text: '全部项目' }]
+  showFilter()
+  assert.equal(label.textContent, '全部项目')
+})
+
+test('buildGroups separates pinned threads and groups the rest by normalized project path', () => {
+  const { projectKey, buildGroups } = loadApp()
+  assert.equal(projectKey('C:\\Users\\a\\App\\'), 'c:/users/a/app')
+  assert.equal(projectKey('c:/Users/a/App'), 'c:/users/a/app')
+  assert.equal(projectKey('/Users/a/App/'), '/Users/a/App')
+  assert.equal(projectKey(''), '')
+
+  const threads = [
+    { id: '1', title: 'Old pinned', project: 'Alpha', cwd: 'C:\\Work\\Alpha', updatedAt: 100, status: 'idle' },
+    { id: '2', title: 'New pinned', project: 'Beta', cwd: 'D:\\Other\\Beta', updatedAt: 500, status: 'active' },
+    { id: '3', title: 'Alpha A', project: 'Alpha', cwd: 'C:\\Work\\Alpha\\', updatedAt: 200, status: 'idle' },
+    { id: '4', title: 'Alpha B', project: 'Alpha', cwd: 'c:/Work/Alpha', updatedAt: 300, status: 'active' },
+    { id: '5', title: 'Dup 1', project: 'web', cwd: '/repo1/web', updatedAt: 400, status: 'idle' },
+    { id: '6', title: 'Dup 2', project: 'web', cwd: '/repo2/web', updatedAt: 250, status: 'idle' }
+  ]
+  const res = buildGroups(threads, { pins: new Set(['1', '2']) })
+  assert.equal(res.total, 6)
+  assert.deepEqual([...res.pinned.map(t => t.id)], ['2', '1'])
+  assert.deepEqual([...res.projects.map(g => g.name)], ['repo1/web', 'Alpha', 'repo2/web'])
+  assert.deepEqual([...res.projects[1].threads.map(t => t.id)], ['4', '3'])
+  assert.equal(res.projects[1].hasActive, true)
+  assert.equal(res.projects[0].hasActive, false)
+
+  const filtered = buildGroups(threads, { pins: new Set(['1', '2']), query: 'alpha' })
+  assert.equal(filtered.total, 3)
+  assert.deepEqual([...filtered.pinned.map(t => t.id)], ['1'])
+  assert.deepEqual([...filtered.projects.map(g => g.name)], ['Alpha'])
+
+  const byProject = buildGroups(threads, { pins: new Set(['1', '2']), filter: 'c:/work/alpha/' })
+  assert.equal(byProject.total, 3)
+  assert.deepEqual([...byProject.pinned.map(t => t.id)], ['1'])
+  assert.equal(byProject.projects.length, 1)
+  assert.deepEqual([...byProject.projects[0].threads.map(t => t.id)], ['4', '3'])
+})
+
+test('buildGroups canonical mode keeps Desktop project order, collects unassigned threads, and merges native pins', () => {
+  const { buildGroups, isPinned } = loadApp()
+  const projectsMeta = [
+    { id: 'p1', name: 'knightscleint' },
+    { id: 'p2', name: 'ServerFakeIP' },
+    { id: 'p3', name: 'milestone' }
+  ]
+  const threads = [
+    { id: 'a', title: 'Pinned on Desktop', projectId: 'p3', project: 'milestone', pinned: true, cwd: 'E:\\m', updatedAt: 10, status: 'idle' },
+    { id: 'b', title: 'Unpinned locally', projectId: 'p2', project: 'ServerFakeIP', pinned: true, cwd: 'E:\\s', updatedAt: 50, status: 'idle' },
+    { id: 'c', title: 'Chat 1', projectId: null, project: '', pinned: false, cwd: 'C:\\Users\\hsj', updatedAt: 90, status: 'active' },
+    { id: 'd', title: 'Chat 2', projectId: null, project: '', pinned: false, cwd: 'C:\\Docs\\2026-12-31', updatedAt: 80, status: 'idle' },
+    { id: 'e', title: 'Milestone task', projectId: 'p3', project: 'milestone', pinned: false, cwd: 'E:\\m', updatedAt: 20, status: 'idle' },
+    { id: 'f', title: 'Knight task', projectId: 'p1', project: 'knightscleint', pinned: false, cwd: 'E:\\k', updatedAt: 5, status: 'idle' }
+  ]
+  const pins = new Set(['d'])
+  const unpinned = new Set(['b'])
+  assert.equal(isPinned(threads[0], pins, unpinned), true)
+  assert.equal(isPinned(threads[1], pins, unpinned), false)
+  assert.equal(isPinned(threads[3], pins, unpinned), true)
+
+  const res = buildGroups(threads, { pins, unpinned, projectsMeta })
+  assert.equal(res.canonical, true)
+  assert.deepEqual([...res.pinned.map(t => t.id)], ['d', 'a'])
+  assert.deepEqual([...res.projects.map(g => g.name)], ['knightscleint', 'ServerFakeIP', 'milestone'])
+  assert.deepEqual([...res.unassigned.map(t => t.id)], ['c'])
+
+  const onlyUnassigned = buildGroups(threads, { pins, unpinned, projectsMeta, filter: '__unassigned__' })
+  assert.equal(onlyUnassigned.total, 2)
+  assert.deepEqual([...onlyUnassigned.pinned.map(t => t.id)], ['d'])
+  assert.equal(onlyUnassigned.projects.length, 0)
+  assert.deepEqual([...onlyUnassigned.unassigned.map(t => t.id)], ['c'])
+
+  const onlyP3 = buildGroups(threads, { pins, unpinned, projectsMeta, filter: 'project:p3' })
+  assert.equal(onlyP3.total, 2)
+  assert.deepEqual([...onlyP3.pinned.map(t => t.id)], ['a'])
+  assert.deepEqual([...onlyP3.projects.map(g => g.name)], ['milestone'])
+  assert.equal(onlyP3.unassigned.length, 0)
+})
+
+test('richText renders local Markdown images as image buttons and local files as cards or chips', () => {
+  const { richText } = loadApp()
+  const media = {
+    'C:/out/shot.png': { id: 'a'.repeat(24), kind: 'image', name: 'shot.png', mime: 'image/png', size: 2048 },
+    'C:/out/app.zip': { id: 'b'.repeat(24), kind: 'file', name: 'app.zip', mime: 'application/octet-stream', size: 4096 },
+    'C:/out/gone.png': { missing: true, kind: 'image', name: 'gone.png' }
+  }
+  const md = [
+    '![截图](C:/out/shot.png)',
+    '',
+    '[下载包](C:/out/app.zip)',
+    '',
+    '请查看 [说明包](C:/out/app.zip) 或 ![丢失](C:/out/gone.png)。'
+  ].join('\n')
+  const tree = richText(md, { threadId: 't1', media })
+  assert.equal(findAll(tree, n => n.className === 'media-image is-loading').length, 1)
+  assert.equal(findAll(tree, n => n.className === 'file-card').length, 1)
+  assert.equal(findAll(tree, n => n.className === 'file-chip').length, 1)
+  assert.equal(findAll(tree, n => n.className === 'media-missing').length, 1)
+  assert.equal(findAll(tree, n => n.tag === 'a').length, 0)
+})

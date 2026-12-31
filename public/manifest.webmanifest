@@ -1,6 +1,6 @@
 {
-  "name": "Relay · Codex 会话",
-  "short_name": "Relay",
+  "name": "CodexRelay",
+  "short_name": "CodexRelay",
   "lang": "zh-CN",
   "display": "standalone",
   "start_url": "/",

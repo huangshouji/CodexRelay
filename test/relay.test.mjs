@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { tmpdir } from 'node:os'
-import { mkdtempSync, rmSync, readFileSync, statSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { request } from 'node:http'
 import { State } from '../lib/state.mjs'
@@ -265,4 +265,147 @@ test('SSE /api/events enforces auth, pushes updates immediately, revokes live st
   state.revoke()
   await s1.waitFor(e=>e.name==='unauthorized',1500)
   await s2.waitFor(e=>e.name==='unauthorized',1500)
+})
+
+test('threads.list maps threads to canonical project/list projects and native pins', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'relay-proj-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const state = new State(dir)
+  const idDirect = randomUUID(), idRoot = randomUUID(), idSub = randomUUID(), idFree = randomUUID()
+  const projects = [
+    { id: 'p1', name: 'knightscleint', roots: [{ path: 'E:\\UnityProject\\knightscleint' }] },
+    { id: 'p2', name: 'milestone', roots: [{ path: 'E:\\UnityProject\\milestone' }] }
+  ]
+  const raw = [
+    { id: idDirect, source: 'vscode', cwd: 'D:\\Temp\\elsewhere', projectId: 'p2', preview: 'direct', updatedAt: 10, status: { type: 'idle' }, section: { name: 'Pinned' } },
+    { id: idRoot, source: 'vscode', cwd: 'e:/unityproject/knightscleint/', projectId: null, preview: 'root', updatedAt: 20, status: { type: 'idle' }, section: null },
+    { id: idSub, source: 'vscode', cwd: 'E:\\UnityProject\\milestone\\Assets', projectId: null, preview: 'sub', updatedAt: 30, status: { type: 'idle' }, section: null },
+    { id: idFree, source: 'vscode', cwd: 'C:\\Users\\hsj\\Documents\\Codex\\2026-12-31', projectId: null, preview: 'free', updatedAt: 40, status: { type: 'idle' }, section: null }
+  ]
+  const rpc = {
+    async call(method) {
+      if (method === 'thread/list') return { data: raw }
+      if (method === 'project/list') return { data: projects, nextCursor: null }
+      throw new Error('Unexpected ' + method)
+    }
+  }
+  const threads = new Threads(rpc, state, () => {})
+  const res = await threads.list()
+  assert.deepEqual(res.projects, [{ id: 'p1', name: 'knightscleint' }, { id: 'p2', name: 'milestone' }])
+  const byId = new Map(res.threads.map(x => [x.id, x]))
+  assert.equal(byId.get(idDirect).projectId, 'p2')
+  assert.equal(byId.get(idDirect).project, 'milestone')
+  assert.equal(byId.get(idDirect).pinned, true)
+  assert.equal(byId.get(idRoot).projectId, 'p1')
+  assert.equal(byId.get(idRoot).project, 'knightscleint')
+  assert.equal(byId.get(idSub).projectId, 'p2')
+  assert.equal(byId.get(idFree).projectId, null)
+  assert.equal(byId.get(idFree).project, '')
+  assert.equal(byId.get(idFree).pinned, false)
+})
+
+test('thread media endpoint serves scoped images and files while blocking sensitive or cross-thread access', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'relay-media-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const pngBytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13])
+  const imgPath = join(dir, 'preview.png')
+  const txtPath = join(dir, 'report.html')
+  const zipPath = join(dir, 'bundle.zip')
+  const envPath = join(dir, '.env')
+  writeFileSync(imgPath, pngBytes)
+  writeFileSync(txtPath, '<h1>Hello</h1>')
+  writeFileSync(zipPath, Buffer.from('PK\x03\x04demo'))
+  writeFileSync(envPath, 'SECRET=1')
+
+  const state = new State(dir)
+  const tid = randomUUID()
+  const otherTid = randomUUID()
+  const rpc = {
+    async call(method) {
+      if (method === 'thread/list') {
+        return { data: [{ id: tid, source: 'vscode', cwd: dir, preview: 'hi', name: 'Media', updatedAt: 1, status: { type: 'idle' } }] }
+      }
+      if (method === 'thread/queue/list') return { data: [] }
+      if (method === 'thread/turns/list') {
+        return {
+          data: [{
+            id: 'turn1', status: 'completed',
+            items: [
+              { type: 'userMessage', id: 'u1', content: [{ type: 'localImage', path: imgPath }, { type: 'text', text: 'check this' }] },
+              {
+                type: 'agentMessage', id: 'a1',
+                text: `![预览](${imgPath.replaceAll('\\', '/')})\n\n[报告](${txtPath.replaceAll('\\', '/')})\n\n[包](${zipPath.replaceAll('\\', '/')})\n\n[密钥](${envPath.replaceAll('\\', '/')})`
+              }
+            ]
+          }],
+          nextCursor: null
+        }
+      }
+      throw new Error('Unexpected ' + method)
+    }
+  }
+  const threads = new Threads(rpc, state, () => {})
+  const config = {
+    name: 'demo', host: 'mac.demo.ts.net:7449', login: 'user@test',
+    devices: [{ id: 'phone', ips: ['100.76.0.1'] }]
+  }
+  const server = webServer(config, state, threads)
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  const base = 'http://127.0.0.1:' + server.address().port
+  const headers = {
+    host: config.host, 'x-forwarded-proto': 'https', 'x-forwarded-for': '100.76.0.1',
+    'tailscale-user-login': config.login, origin: 'https://' + config.host
+  }
+  const token = state.pair(state.newPin(), 'phone')
+  const auth = { ...headers, authorization: 'Bearer ' + token }
+
+  const get = (path, hdrs) => new Promise((resolve, reject) => {
+    request(base + path, { headers: hdrs, method: 'GET' }, res => {
+      const chunks = []
+      res.on('data', c => chunks.push(c))
+      res.on('end', () => resolve({ code: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }))
+    }).on('error', reject).end()
+  })
+
+  const detailRes = await get('/api/threads/' + tid, auth)
+  assert.equal(detailRes.code, 200)
+  assert.match(detailRes.headers['content-security-policy'], /img-src 'self' blob:/)
+  const detail = JSON.parse(detailRes.body.toString('utf8'))
+  const userMsg = detail.messages.find(m => m.role === 'user')
+  const botMsg = detail.messages.find(m => m.role === 'assistant')
+  assert.equal(userMsg.attachments.length, 1)
+  assert.equal(userMsg.attachments[0].kind, 'image')
+  assert.equal(userMsg.text, 'check this')
+
+  const imgMeta = botMsg.media[imgPath.replaceAll('\\', '/')]
+  const htmlMeta = botMsg.media[txtPath.replaceAll('\\', '/')]
+  const zipMeta = botMsg.media[zipPath.replaceAll('\\', '/')]
+  const envMeta = botMsg.media[envPath.replaceAll('\\', '/')]
+  assert.equal(imgMeta.kind, 'image')
+  assert.equal(htmlMeta.previewable, true)
+  assert.equal(zipMeta.previewable, undefined)
+  assert.equal(envMeta.missing, true)
+
+  // Unauthenticated rejected
+  assert.equal((await get('/api/threads/' + tid + '/media/' + imgMeta.id, headers)).code, 401)
+  // Valid image served inline
+  const imgResp = await get('/api/threads/' + tid + '/media/' + imgMeta.id, auth)
+  assert.equal(imgResp.code, 200)
+  assert.equal(imgResp.headers['content-type'], 'image/png')
+  assert.match(imgResp.headers['content-disposition'], /^inline;/)
+  assert.deepEqual(imgResp.body, pngBytes)
+  // HTML preview served strictly as text/plain, download as octet-stream attachment
+  const previewResp = await get('/api/threads/' + tid + '/media/' + htmlMeta.id + '?preview=1', auth)
+  assert.equal(previewResp.code, 200)
+  assert.equal(previewResp.headers['content-type'], 'text/plain; charset=utf-8')
+  assert.equal(previewResp.body.toString('utf8'), '<h1>Hello</h1>')
+  const dlResp = await get('/api/threads/' + tid + '/media/' + htmlMeta.id, auth)
+  assert.equal(dlResp.code, 200)
+  assert.equal(dlResp.headers['content-type'], 'application/octet-stream')
+  assert.match(dlResp.headers['content-disposition'], /^attachment;/)
+  // Cross-thread & bogus media ID rejected
+  assert.equal((await get('/api/threads/' + otherTid + '/media/' + imgMeta.id, auth)).code, 404)
+  assert.equal((await get('/api/threads/' + tid + '/media/' + '0'.repeat(24), auth)).code, 404)
 })
