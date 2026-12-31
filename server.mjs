@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs'
 import { Codex } from './lib/rpc.mjs'
 import { State, jsonRead, configPath, socketPath, managerPort } from './lib/state.mjs'
 import { managerServer } from './lib/manager.mjs'
+import { createUpdater, currentVersion } from './lib/updates.mjs'
 import { Threads } from './lib/threads.mjs'
 import { webServer, adminServer } from './lib/http.mjs'
 
@@ -12,8 +13,8 @@ const state = new State()
 const client = new Codex(config.codex)
 const threads = new Threads(client, state)
 const web = webServer(config, state, threads)
-const admin = adminServer(config, state)
-const manager = managerServer(config, state)
+const admin = adminServer(config, state, currentVersion)
+const manager = managerServer(config, state, {updates:createUpdater()})
 web.listen(config.port, '127.0.0.1')
 await once(web, 'listening')
 rmSync(socketPath, { force: true })

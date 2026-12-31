@@ -1,5 +1,12 @@
 # 版本记录
 
+## [1.5.0](https://github.com/huangshouji/CodexRelay/releases/tag/v1.5.0) · 2026-12-31
+
+- 在本机配对管理页和 Codex 侧栏应用显示当前版本，可手动检查 GitHub 正式版，有新版时一键升级。
+- 增加下载校验、升级进度、自动重连与失败回退。在线升级保留已有授权、设备配置、登录项及 Tailscale 转发。
+- 安装前检查 macOS 用户目录下的套接字路径长度。
+- 从 1.4.0 升级需要最后一次手动安装，之后可在页面更新。本次未变更配对存储格式。
+
 ## [1.4.0](https://github.com/huangshouji/CodexRelay/releases/tag/v1.4.0) · 2026-12-31
 
 首个公开发行版，采用 MIT 许可证。

@@ -96,8 +96,67 @@ function renderRequest(r) {
     el('p','','请核对手机上的数字。仅在两端一致时允许配对。'), buttons)
   return row
 }
+let updateState, updatePending = false, reconnectUntil = 0, hasRequests = false
+const updateSteps = {
+  checking:'正在检查 GitHub 正式版…', downloading:'正在下载更新…',
+  verifying:'正在核对安装包…', building:'正在构建配对组件…',
+  installing:'正在安装新版插件…', restarting:'正在重启 Relay…', rollback:'正在恢复原版本…'
+}
+function showUpdate(value) {
+  if (!value || updatePending) return
+  updateState = value
+  const {current,latest,target,phase,busy,message,checkedAt} = value
+  const available = phase === 'available'
+  const panel = $('update-panel')
+  $('version').textContent = 'v' + current
+  $('check-update').disabled = !!busy
+  $('check-update').textContent = phase === 'checking' ? '检查中…' : '检查更新'
+  $('install-update').hidden = !available
+  $('install-update').disabled = hasRequests || !available
+  let title = updateSteps[phase] || message || ''
+  let note = ''
+  if (available) {
+    title = '发现新版本 v' + latest
+    note = hasRequests ? '请先处理待确认的配对请求。' : '升级会短暂重启 Relay，保留已配对设备和 Tailscale 配置。'
+  } else if (phase === 'current') {
+    title = latest === current ? '已是最新版本' : '本机版本高于 GitHub 正式版'
+    note = 'GitHub 正式版 v' + latest + ' · ' + date(checkedAt) + ' 检查'
+  } else if (phase === 'succeeded') {
+    title = '已升级至 v' + current
+    note = '设备无需重新配对。重新打开管理页即可加载新版界面。'
+  } else if (busy && target) {
+    note = '目标版本 v' + target + ' · 完成后会自动重新连接。'
+  }
+  reconnectUntil = busy && target ? Date.now()+90000 : 0
+  panel.hidden = !title
+  panel.dataset.phase = phase
+  panel.dataset.busy = String(!!busy)
+  if ($('update-title').textContent !== title) $('update-title').textContent = title
+  if ($('update-note').textContent !== note) $('update-note').textContent = note
+}
+async function update(install) {
+  if (!updateState || updatePending || updateState.busy ||
+      (install && (hasRequests || updateState.phase !== 'available'))) return
+  updatePending = true
+  $('check-update').disabled = $('install-update').disabled = true
+  let status
+  try {
+    const result = await api(install ? 'update/install' : 'update/check',
+      {id:install ? updateState.latest : 'latest'})
+    status = result.update
+  } catch (e) { toast(e.message || '请重新检查更新。') }
+  finally {
+    updatePending = false
+    showUpdate(status || updateState)
+    refresh(true)
+  }
+}
+$('check-update').onclick = () => update(false)
+$('install-update').onclick = () => update(true)
 function render(data) {
   const {sessions,requests,phones,online} = data
+  hasRequests = requests.length > 0
+  showUpdate(data.update)
   $('network').className = online ? 'online' : 'off'
   $('network').textContent = online ? 'Tailscale 在线' : online === null ? '状态未知' : '私网未连接'
   $('host').textContent = data.name
@@ -138,6 +197,13 @@ async function refresh(force = false) {
     if (n === seq) render(data)
   } catch (e) {
     if (n !== seq) return
+    if (Date.now() < reconnectUntil) {
+      $('network').textContent = '正在重连'
+      $('network').className = ''
+      $('update-title').textContent = '正在重新连接 Relay…'
+      return
+    }
+    $('check-update').disabled = $('install-update').disabled = true
     $('network').textContent = '连接中断'
     $('network').className = 'off'
     $('error').hidden = false

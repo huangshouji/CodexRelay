@@ -52,7 +52,7 @@ export function verifyCLI(binary) {
 }
 
 export function copyRuntime(source, destination, node) {
-  for (const file of ['server.mjs','control.mjs','package.json','lib','public','manager','plugins','.agents']) {
+  for (const file of ['server.mjs','control.mjs','package.json','lib','public','manager','plugins','.agents','scripts/setup.mjs']) {
     cpSync(join(source,file),join(destination,file),{
       recursive:true,force:true,filter: path=>!/(?:^|\/)(?:\.verify|\.DS_Store|address\.png)$/.test(path)
     })

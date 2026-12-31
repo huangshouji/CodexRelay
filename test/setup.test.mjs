@@ -57,3 +57,9 @@ test('staging an update keeps credentials out of the app and resolves the MCP ex
   for (const file of ['state.json','config.json','manager/address.png','admin.sock']) assert.ok(!existsSync(join(app,file)))
   assert.ok(new State(home).authenticate('Bearer '+token,'phone'))
 })
+
+test('macOS preflight counts socket path bytes before replacing the app',{skip:process.platform!=='darwin'},async()=>{
+  const { checkSocketPath }=await import('../lib/admin.mjs')
+  assert.doesNotThrow(()=>checkSocketPath('a'.repeat(103)))
+  assert.throws(()=>checkSocketPath('长'.repeat(35)),/路径过长/)
+})

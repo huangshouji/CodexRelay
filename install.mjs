@@ -6,7 +6,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { home, configPath, jsonRead, jsonWrite, managerPort } from './lib/state.mjs'
-import { admin } from './lib/admin.mjs'
+import { admin, checkSocketPath } from './lib/admin.mjs'
+import { createUpdater, progressFile } from './lib/updates.mjs'
 import { findTools, verifyCLI, copyRuntime, ownedRoute, routeFree } from './scripts/setup.mjs'
 
 process.umask(0o077)
@@ -62,9 +63,11 @@ async function remove() {
   }
   rmSync(app, { recursive: true, force: true })
   rmSync(configPath, { force: true })
+  rmSync(progressFile, { force: true })
   console.log('Relay 已停用，凭证已移除。未修改 Codex 历史和已提交的队列。')
 }
 async function install(checkOnly) {
+  checkSocketPath()
   run('/usr/bin/swiftc',['--version'],{stdio:'pipe'})
   verifyCLI(codex)
   console.log('Node.js ' + process.version + '、Swift 和 Codex 协议检查通过。')
@@ -150,6 +153,10 @@ try {
   assert(process.getuid() !== 0, '请在登录的普通用户下运行，不要使用 sudo。')
   assert([undefined,'--check','remove'].includes(process.argv[2]) && process.argv.length <= 3, '用法为 node install.mjs [--check|remove]')
   ;({ node, codex, tailscale, path } = findTools())
+  if (process.argv[2] !== '--check' && existsSync(join(app,'package.json'))) {
+    const version=jsonRead(join(app,'package.json')).version
+    assert(!createUpdater({version}).status().busy, 'Relay 正在升级，请等待升级完成。')
+  }
   if (process.argv[2] === 'remove') await remove()
   else await install(process.argv[2] === '--check')
 } catch (e) {

@@ -63,7 +63,21 @@ npm run status
 
 手机端点设备名称 →「解除配对」可以退出当前浏览器。设备丢失时请先用 Mac 撤销配对，再从 Tailscale 移除设备。远程撤销不能擦除离线手机已有的本地数据。
 
-## 升级与卸载
+## 在配对管理页更新
+
+从 v1.5.0 起，Mac 的[配对管理](http://127.0.0.1:17592/)和 Codex 侧栏应用会在主机名旁显示当前版本。打开页面不会自动请求 GitHub。
+
+1. 点击 **检查更新**。Relay 查询 [GitHub 上最新的正式版](https://github.com/huangshouji/CodexRelay/releases/latest)，只接受高于当前版本的稳定版本。检查结果可用于升级 15 分钟。
+2. 有新版时，确认页面显示的目标版本。若有待确认的配对请求，请先处理，再点击 **一键升级**。页面会显示下载、校验、构建和重启进度。
+3. 服务恢复后页面自动重连。重新打开管理页可使用新界面。若 Codex 仍显示旧界面，请在手头任务结束后重新打开桌面端。
+
+升级只替换运行副本并重新登记插件，保留配对状态、原设备列表、手机网址、登录项和 Tailscale 转发。重启时会暂时断开连接，未使用的备用码会失效。新版本注册或启动失败时，升级程序会尝试恢复上一版。若显示自动恢复未完成，请用原版安装包重新安装。
+
+需要 Mac 能访问 GitHub、具备原安装所需的 Node.js、Swift 和 Codex CLI。此功能使用固定的上游仓库，下载与校验规则见[安全说明](SECURITY.md)。iPhone 无法执行软件升级。
+
+## 手动升级与卸载
+
+首次从 v1.4.0 或更早版本升级时，使用下方手动流程。需要刷新已登记设备或工具路径时也可以重新安装。
 
 从发布页下载目标版本，核对校验和，解压到新目录。待当前操作完成后在新目录重新运行环境检查和安装。服务会短暂重启，待确认的请求及未使用的备用码会失效。同一 Tailscale 账号、Mac 私网域名和设备标识下，已保存的有效授权可继续使用。切换 Tailscale 账号或主机域名后需要重新配对。
 
@@ -77,7 +91,7 @@ npm run status
 - 后端校验 Host、Tailscale 用户、登记设备地址、来源及配对凭证。访问仅限此 Mac 与安装时检测到的同账号 iOS 设备。配对凭证有效 30 天，保存在对应浏览器源下，服务端保存摘要并限制设备。
 - 管理页仅监听 127.0.0.1 的 17592 端口，使用 lsof 核对浏览器连接所属的 macOS 用户，拒绝代理转发和跨站操作。不要把管理端口加入 Tailscale Serve 或其他代理。二维码只含手机私网入口。备用码签发和命令行管理通过当前用户的本地 Unix 套接字提供。
 - 服务用 [Codex App Server](https://developers.openai.com/codex/app-server/) 的标准输入输出接口查询历史和操作队列。只允许固定的方法，网页不接收任意 RPC、命令或文件路径。不会复制登录密钥、直接修改 Codex 数据库或自动批准请求。Codex 本身按原有账号和模型设置处理消息。
-- [插件](https://developers.openai.com/plugins/build/plugins)名为 relay@relay-local，技能为 `$relay:pair` 和 `$relay:phone`。独立页面由插件内的 relay_pairing 通过标准输入输出提供。配对工具仅向应用开放，页面通过本机管理接口读取状态和处理四种设备操作。页面不向聊天发送消息，不读取或修改会话。
+- [插件](https://developers.openai.com/plugins/build/plugins)名为 relay@relay-local，技能为 `$relay:pair` 和 `$relay:phone`。独立页面由插件内的 relay_pairing 通过标准输入输出提供。配对工具仅向应用开放，页面通过本机管理接口读取状态、处理设备配对和更新软件。页面不向聊天发送消息，不读取或修改会话。
 - 登录项位于 ~/Library/LaunchAgents/local.codex.relay.plist，运行副本和授权状态保存在 ~/Library/Application Support/CodexRelay/。安装后可移动源码目录。更改源文件后运行「安装.command」更新副本。
 - 本项目的开发验证环境为 macOS、ChatGPT 内置 Codex CLI 0.180.0-alpha.5.1、Tailscale CLI 1.106.7、Homebrew Node.js 23 和 Swift 编译器。没有 npm 运行依赖。在本目录执行 npm test 运行隔离测试。队列依赖实验接口，桌面端升级后若不兼容，应重新验证。
 

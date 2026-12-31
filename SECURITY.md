@@ -21,3 +21,11 @@ Use the private report link above for sensitive findings. Include affected versi
 ## 手机遗失或疑似凭证泄露
 
 在 Mac 上从管理页解除设备，或执行 `node control.mjs revoke` 使所有配对失效。从 Tailscale 移除遗失的设备，并检查已进入 Codex 队列的任务。撤销授权无法取消已提交的任务或擦除手机本地数据。
+
+## 软件更新
+
+更新由 Mac 本机管理接口发起。浏览器不会向 GitHub 传递配对数据、会话或私网地址。只有点击检查或升级才会联系 GitHub，GitHub 可见正常的网络请求信息。页面不能指定下载地址或命令。
+
+升级程序信任 [huangshouji/CodexRelay](https://github.com/huangshouji/CodexRelay) 的正式发布权限，通过 GitHub API 重新核对稳定版本、资产名称、长度和 SHA-256 摘要，并用发行版的 SHA256SUMS 再次核对 ZIP。以上信息均来自同一发布渠道，无法防范仓库发布权限本身被盗用。请仅在信任该发布源时使用一键升级。维护分支或 Fork 时需同时审查和调整上游仓库设置。
+
+更新使用临时的用户级 launchd 任务。它在独立目录准备程序，沿用本机配置和二维码，在程序切换期间重启 Relay。运行状态写入本机私有目录的 update-result.json。若遇到断电、磁盘故障或无法自动恢复，请从可信的原版本安装包手动重装，保留原授权数据。

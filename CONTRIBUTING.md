@@ -30,6 +30,7 @@ npm run check
 | `lib/http.mjs`、`lib/manager.mjs` | 手机、本机及管理接口 |
 | `lib/state.mjs` | 授权、会话凭证摘要与消息回执 |
 | `lib/rpc.mjs`、`lib/threads.mjs` | Codex 协议、会话筛选和原生队列 |
+| `lib/releases.mjs`、`lib/updates.mjs`、`lib/upgrade-worker.mjs` | GitHub 版本检查、进度与本地升级回退 |
 | `install.mjs`、`scripts/setup.mjs`、`Pair.swift` | 环境检查、安装、升级及二维码 |
 | `test/` | 自动化回归测试 |
 
@@ -42,3 +43,7 @@ npm run check
 ## 持续集成
 
 [GitHub Actions 示例](examples/tests.yml) 可供维护者在具备工作流写入权限的仓库中选用。将其复制到 `.github/workflows/tests.yml` 并提交后，主分支和 PR 会在 Node.js 22、24 上执行 `npm run check`。此示例只申请源码读取权限，不需要会话、真实设备或任何私网凭证。macOS 安装验证另行运行。
+
+## 保持在线升级兼容
+
+线上更新读取 [GitHub 最新正式版](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)。沿用 `v主版本.次版本.补丁` 标签和打包命令生成的文件名，先把 ZIP 与 SHA256SUMS 上传到草稿，再发布为最新正式版。GitHub 自动生成的源码压缩包不能代替这两件资产。修改运行目录布局时需同步检查旧版升级器的文件清单。若需要不兼容的迁移，请在发布前设计恢复流程。

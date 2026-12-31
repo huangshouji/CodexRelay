@@ -15,6 +15,7 @@
   <symbol id="rotate" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6M20 11a8.1 8.1 0 0 0-14-4M4 13a8.1 8.1 0 0 0 14 4"/></symbol>
   <symbol id="phone" viewBox="0 0 24 24"><rect x="5.5" y="1.8" width="13" height="20.4" rx="3"/><path d="M10 4h4m-3 15.4h2"/></symbol>
   <symbol id="mac" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M8 21h8m-4-4v4"/></symbol>
+  <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></symbol>
   <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V6a4 4 0 0 1 8 0v4m-4 4v3"/></symbol>
 </svg>
 <main>
@@ -24,7 +25,21 @@
     <button id="refresh" title="刷新状态" aria-label="刷新状态"><svg class="icon"><use href="#rotate"/></svg></button>
   </header>
   <h1>配对管理</h1>
-  <div class="host"><svg class="icon"><use href="#mac"/></svg><span id="host">本机</span></div>
+  <div class="host">
+    <svg class="icon"><use href="#mac"/></svg><span id="host">本机</span>
+    <span id="version" title="当前 Relay 版本"></span>
+    <button id="check-update" disabled>检查更新</button>
+  </div>
+  <section id="update-panel" aria-label="软件更新" hidden>
+    <div class="update-line">
+      <div class="info" role="status">
+        <strong id="update-title"></strong>
+        <p id="update-note"></p>
+      </div>
+      <button id="install-update" hidden><svg class="icon"><use href="#download"/></svg>一键升级</button>
+    </div>
+    <div class="progress" aria-hidden="true"></div>
+  </section>
   <div id="error" role="alert" hidden></div>
   <section id="requests" aria-label="待确认的请求" aria-live="polite"></section>
   <section class="panel connect" id="connect">

@@ -22,6 +22,8 @@ npm run status
 
 Installation starts a login agent, registers a local plugin, and adds a tailnet-only HTTPS listener on port 7449. Never share the management port (17592) or expose the service via Funnel. The CLI uses experimental queue methods. The preflight checks for these methods. Use `RELAY_CODEX` and `RELAY_TAILSCALE` to select specific executable paths if needed.
 
-For upgrades, read the changelog and rerun the installer from the new release. It restarts the service and preserves valid pairings for the same account, host and device. Uninstalling with `node install.mjs remove` invalidates authorizations. Clear site data separately on the phone.
+Starting with v1.5.0, the Mac pairing manager shows the running version next to the host name. Select **检查更新** to query the [latest stable release](https://github.com/huangshouji/CodexRelay/releases/latest). Select **一键升级** to install a newer release. The updater verifies both GitHub asset digests and SHA256SUMS, stages the application separately, and attempts to restore the previous build on registration or startup failure. It preserves existing pairings, device registration, the login agent and Serve routes. Reopen the manager after a restart. Updates run only on request from the Mac.
+
+For the first upgrade from v1.4.0 or earlier, read the changelog and rerun the installer from the new release. It restarts the service and preserves valid pairings for the same account, host and device. Uninstalling with `node install.mjs remove` invalidates authorizations. Clear site data separately on the phone.
 
 Run `npm run check` for local development. No npm runtime packages are required. See [MIT](LICENSE) for licensing. This project is independent of OpenAI and Tailscale.

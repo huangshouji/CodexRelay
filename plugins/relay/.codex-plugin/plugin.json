@@ -1,13 +1,13 @@
 {
   "name": "relay",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "管理这台 Mac 上的 Codex Relay 服务，让 iPhone 通过 Tailscale 接着处理 Codex 会话。",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
     "displayName": "手机接力",
-    "shortDescription": "配对管理、扫码接力和设备授权",
-    "longDescription": "点击 Codex 侧栏的「配对管理」，直接查看二维码和已配对设备。用 iPhone 扫码，核对两端数字后允许连接。可单独解除设备授权，也可将当前会话接到手机。",
+    "shortDescription": "配对管理、扫码接力和检查更新",
+    "longDescription": "点击 Codex 侧栏的「配对管理」，查看版本、检查更新或一键升级。用 iPhone 扫码，核对两端数字后允许连接。可单独解除设备授权，也可将当前会话接到手机。",
     "category": "Productivity",
     "capabilities": [
       "Read",

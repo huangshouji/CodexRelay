@@ -30,6 +30,23 @@ header{gap:9px;margin-bottom:28px}
 h1{font-size:29px;letter-spacing:-.7px;line-height:1.28}
 h2{font-size:17px;line-height:1.4;font-weight:640}
 .host{gap:7px;color:var(--muted);font-size:13px;margin:7px 0 20px;overflow-wrap:anywhere}
+#host{min-width:0}
+#version{font-size:12px;letter-spacing:.2px;white-space:nowrap;background:var(--soft);border-radius:6px;padding:2px 7px;font-variant-numeric:tabular-nums}
+#version:empty{display:none}
+#check-update{flex:none;margin-left:auto;color:var(--green);padding:5px 9px;margin-right:-8px}
+#update-panel{position:relative;overflow:hidden;border-radius:15px;background:var(--wash);color:var(--green);margin:-6px 0 18px}
+.update-line{display:flex;align-items:center;gap:12px;padding:14px 16px}
+#update-note{font-size:12px;margin-top:3px;line-height:1.6;color:var(--text)}
+#update-note:empty{display:none}
+#update-panel[data-phase="failed"]{color:var(--warn);background:var(--soft)}
+#install-update{flex:none;display:flex;gap:5px;align-items:center;color:white;background:#08755e}
+#install-update:hover{background:#07604d}
+.progress{height:3px;display:none}
+#update-panel[data-busy="true"] .progress{display:block}
+.progress:before{content:"";display:block;height:100%;width:36%;background:var(--green);animation:progress 1.5s ease-in-out infinite alternate}
+@keyframes progress{from{transform:translateX(-30%)}to{transform:translateX(210%)}}
+@media(prefers-reduced-motion:reduce){.progress:before{animation:none;width:100%}}
+@media(max-width:380px){.update-line{flex-wrap:wrap}}
 .panel,dialog{background:var(--paper);border:1px solid var(--line);border-radius:20px;box-shadow:0 2px 4px #00000003}
 .connect{display:flex;align-items:center;gap:clamp(20px,5vw,38px);padding:23px}
 .qr{flex:none;border:1px solid #e3eae7;background:white;border-radius:16px;padding:3px;box-shadow:0 0 0 5px var(--bg)}
