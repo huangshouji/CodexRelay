@@ -109,7 +109,7 @@ function loadApp(setup) {
   }
   setup?.(context)
   const source = setup ? script.replace(/\nboot\(\)\s*$/,'\ncurrent = { id:"demo", ready:true, directReady:true, draftKey:"draft", path:"threads/demo" }') : script
-  runInNewContext(source + '\n;globalThis.__test = { richText, safeHref, showFilter, projectKey, buildGroups, formatTime, isPinned, questionCard, answerReceipt, cancelVoice, chat:text=>submitDirect(current,"send",{text,requestId:"one"}) }', context)
+  runInNewContext(source + '\n;globalThis.__test = { richText, safeHref, showFilter, projectKey, buildGroups, formatTime, isPinned, questionCard, answerReceipt, cancelVoice, chat:text=>submitMessage(current,"send",{text,requestId:"one"}) }', context)
   return { ...context.__test, get }
 }
 
@@ -320,7 +320,7 @@ test('question cards require explicit selection or text for each question and su
   assert.equal(submit.disabled,false)
   assert.equal(calls.length,0)
   await Promise.all([1,2].map(()=>card.onsubmit({preventDefault(){}})))
-  assert.deepEqual(calls,[['/api/threads/demo/answer',{messageId:'item',answers:['甲\n备注','补充'],requestId:'request',mode:'direct'}]])
+  assert.deepEqual(calls,[['/api/threads/demo/answer',{messageId:'item',answers:['甲\n备注','补充'],requestId:'request',mode:'auto'}]])
   const answered=questionCard({id:'item',questions:[{title:'建议',state:'answered'}]})
   assert.equal(findAll(answered,n=>n.tag==='button').length,0)
   assert.match(textOf(answered),/已回答/)
@@ -522,7 +522,7 @@ test('richText renders local Markdown images as image buttons and local files as
   assert.equal(findAll(tree, n => n.tag === 'a').length, 0)
 })
 
-test('preserve a phone answer across reload and require a separate tap before queueing',async()=>{
+test('answers survive an offline reload and submit once without a queue dialog',async()=>{
   const saved=new Map(), calls=[]
   const setup=ctx=>{
     ctx.crypto={randomUUID:()=>'one'}
@@ -530,8 +530,8 @@ test('preserve a phone answer across reload and require a separate tap before qu
     ctx.fetch=async(url,{body})=>{
       const data=JSON.parse(body)
       calls.push(data)
-      if(data.mode==='queue') return {status:200,ok:true,json:async()=>({queued:true})}
-      return {status:409,ok:false,json:async()=>({code:'DIRECT_UNAVAILABLE',error:'暂时不可用'})}
+      if(calls.length===1) throw new Error('offline')
+      return {status:200,ok:true,json:async()=>({queued:true})}
     }
   }
   const question={id:'one',questions:[{title:'选择',options:['甲','乙'],state:'pending'}]}
@@ -541,35 +541,30 @@ test('preserve a phone answer across reload and require a separate tap before qu
   const [field]=findAll(card,n=>n.tag==='textarea')
   field.value='补充'
   field.oninput()
-  const send=card.onsubmit({preventDefault(){}})
-  await new Promise(resolve=>setImmediate(resolve))
-  assert.equal(first.get('confirm-cancel').textContent,'保留草稿')
-  assert.equal(first.get('confirm-ok').textContent,'排队发送')
-  first.get('confirm-cancel').onclick()
-  await send
+  await card.onsubmit({preventDefault(){}})
+  assert.equal(first.get('confirm-dialog').open,false)
   assert.equal(calls.length,1)
-  assert.equal(calls[0].mode,'direct')
+  assert.equal(calls[0].mode,'auto')
   assert.equal(findAll(card,n=>n.tag==='fieldset')[0].disabled,false)
   const second=loadApp(setup)
   const reloaded=second.questionCard(question)
   assert.equal(findAll(reloaded,n=>n.tag==='textarea')[0].value,'补充')
   assert.equal(findAll(reloaded,n=>n.className==='answer-option')[1].getAttribute('aria-pressed'),'true')
-  const retry=reloaded.onsubmit({preventDefault(){}})
-  await new Promise(resolve=>setImmediate(resolve))
-  assert.deepEqual(calls.map(c=>c.mode),['direct','direct'])
-  second.get('confirm-ok').onclick()
-  await retry
-  assert.deepEqual(calls[2],{...calls[0],mode:'queue'})
+  await reloaded.onsubmit({preventDefault(){}})
+  assert.equal(second.get('confirm-dialog').open,false)
+  assert.equal(calls.length,2)
+  assert.deepEqual(calls[1],calls[0])
   assert.equal(saved.size,0)
 })
 
-test('chat never silently queues on timeout, direct success or unavailable reader',async()=>{
+test('chat uses a single automatic request without a queue dialog or client retries',async()=>{
   const calls=[]
   const {chat,get}=loadApp(ctx=>{
     ctx.fetch=async(url,{body})=>{
       const data=JSON.parse(body)
       calls.push(data.mode)
       if(data.text==='断线') throw new Error('offline')
+      if(data.text==='占用') return {status:200,ok:true,json:async()=>({queued:true})}
       if(data.text==='可直达') return {status:200,ok:true,json:async()=>({direct:true,queued:false})}
       return {status:409,ok:false,json:async()=>({code:'DIRECT_UNAVAILABLE'})}
     }
@@ -577,10 +572,8 @@ test('chat never silently queues on timeout, direct success or unavailable reade
   await assert.rejects(chat('断线'),/无法连接/)
   assert.equal(get('confirm-dialog').open,false)
   assert.equal((await chat('可直达')).direct,true)
-  const keep=chat('保留')
-  await new Promise(resolve=>setImmediate(resolve))
-  assert.equal(get('confirm-dialog').open,true)
-  get('confirm-cancel').onclick()
-  assert.equal(await keep,null)
-  assert.deepEqual(calls,['direct','direct','direct'])
+  assert.equal((await chat('占用')).queued,true)
+  await assert.rejects(chat('状态变化'))
+  assert.equal(get('confirm-dialog').open,false)
+  assert.deepEqual(calls,['auto','auto','auto','auto'])
 })

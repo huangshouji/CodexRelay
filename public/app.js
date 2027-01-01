@@ -568,24 +568,10 @@ function renderAttachments(threadId, attachments) {
   return wrap
 }
 
-// Only a definite lack of a reader permits a separate, explicit queue
-// decision. Offline, timeouts, expired sessions and unknown receipts never do.
-async function submitDirect(view, action, body, valid = () => true) {
+// One request, one id. The server decides whether delivery must be queued.
+async function submitMessage(view, action, body) {
   if (typeof view.directReady !== 'boolean') throw new Error('请先更新电脑上的 Relay，再刷新手机页面。')
-  const path = view.path + '/' + action
-  try {
-    return await api(path, {...body, mode:'direct'})
-  } catch (error) {
-    if (error.code !== 'DIRECT_UNAVAILABLE') throw error
-    if (view !== current || !valid() || $('confirm-dialog').open) return null
-    const queue = await confirmAction({
-      title:'消息还没有发送',
-      message:(error.message || '这条会话暂时无法接收。') + ' 可保留草稿稍后重试，或排队交给桌面端处理。',
-      cancelLabel:'保留草稿', confirmLabel:'排队发送'
-    })
-    if (!queue || view !== current || !valid()) return null
-    return api(path, {...body, mode:'queue'})
-  }
+  return api(view.path + '/' + action, {...body, mode:'auto'})
 }
 
 function questionCard(item) {
@@ -677,19 +663,12 @@ function questionCard(item) {
       for (const section of card.querySelectorAll('fieldset')) section.disabled = true
       notice.textContent = '正在提交…'
       try {
-        const result = await submitDirect(view, 'answer',
-          {messageId:item.id, answers:values, requestId:retry.requestId}, () => card.isConnected)
-        if (result) save(key, null)
+        const result = await submitMessage(view, 'answer',
+          {messageId:item.id, answers:values, requestId:retry.requestId})
+        save(key, null)
         if (view !== current) return
-        if (!result) {
-          busy = false
-          for (const section of card.querySelectorAll('fieldset')) section.disabled = false
-          notice.textContent = '草稿已保留，未排队'
-          update()
-          return
-        }
-        notice.textContent = result.started ? '已回答，Codex 开始处理' : result.direct ? '已直达当前任务' : result.queued ? '已回答，等待 Codex 接收' : '已回答'
-        toast(notice.textContent)
+        notice.textContent = result.started ? '已回答，Codex 开始处理' : result.direct ? '已直达当前任务' : '已回答'
+        if (!result.queued) toast(notice.textContent)
         send.hidden = true
       } catch (error) {
         if (view !== current || error === stale) return
@@ -1844,8 +1823,8 @@ function answerReceipt(view, item, onCard) {
   const status = item.alsoAnswered
     ? '这道题在会话中已有回答。这条提交仍在等待接收。'
     : view.thread?.status === 'active'
-      ? '回答已送到电脑，等待本轮结束后由 Codex 接收。无需再答。'
-      : '回答已送到电脑，等待 Codex 接收。无需再答。'
+      ? '等待本轮结束'
+      : '等待 Codex 接收'
   receipt.append(info,el('p',item.alsoAnswered ? 'error' : '',status))
   return receipt
 }
@@ -1881,7 +1860,6 @@ function renderOutgoing() {
     const actions = bubble(q.text, waiting ? '正在撤回…' : '已排队')
     if (q.canCancel && !waiting) actions.append(button('撤回', () => cancel(v, q)))
   }
-  if (v.queued.some(q => !q.isAnswer)) out.append(el('p', 'queue-note', '由 ' + hostLabel + ' 处理。若长时间未启动，请在 ' + hostLabel + ' 打开原会话。'))
   for (const item of v.accepted) bubble(item.text, item.queued ? '已排队' : '已发送')
   for (const item of local) {
     if (session.pending.has(item.requestId)) {
@@ -1917,21 +1895,9 @@ async function send(v, item) {
   renderList()
   bottom()
   try {
-    const result = await submitDirect(v, 'send', {text, requestId}, () => s.outbox.get(v.id).includes(item))
+    const result = await submitMessage(v, 'send', {text, requestId})
     if (session !== s) return
     const exists = s.outbox.get(v.id).includes(item)
-    if (!result) {
-      if (exists && current === v && !voice && !$('draft').value && save(v.draftKey, text)) {
-        $('draft').value = text
-        updateDraft()
-        forget(v.id, requestId)
-        toast('草稿已保留，未排队')
-      } else if (exists) {
-        item.error = '未排队，内容已保留'
-        persist(v.id, s.outbox.get(v.id))
-      }
-      return
-    }
     const {queued, direct} = result
     if (exists) forget(v.id, requestId)
     if (direct && current === v) {
@@ -1939,6 +1905,7 @@ async function send(v, item) {
       refreshThread(true)
     } else if (!direct && exists && current?.id === v.id) {
       current.accepted.push({ requestId, text, queued, time: Date.now(), baselineCount: current.rows.size })
+      if (queued && stream?.connected) refreshThread(false)
     }
   } catch (error) {
     if (session !== s) return

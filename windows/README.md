@@ -8,7 +8,7 @@
 
 电脑和手机应登录同一 Tailscale 账号。请启用 MagicDNS、私网 HTTPS 和 Serve。申请 HTTPS 证书时机器域名可能出现在公开的证书透明度日志中。电脑使用标签身份时无法自动核对同一账号，必须手动确认登记的手机和登录名。
 
-从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.12.0.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib`、`public`、`manager`、`plugins` 目录。脚本使用其中的共享核心模块与前端资源。
+从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.12.1.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib`、`public`、`manager`、`plugins` 目录。脚本使用其中的共享核心模块与前端资源。
 
 ## 首次安装
 
@@ -34,11 +34,11 @@ node tailscale-setup.mjs
 
 最近会话里的 Codex 异步提问支持点选、补充文字或直接自填。所有待答题填完后点「提交回答」。提交成功后显示「已回答」，其他 Relay 页面同步后会收起选项。桌面原生提问可能仍然可见，无需再次作答。命令、文件和系统权限审批仍在电脑端处理。
 
-## 手机直达和手动排队
+## 手机直达和自动排队
 
 打开已有的空闲会话，输入文字后直接发送。若电脑已释放该会话，Relay 会让 Codex 在原会话中开始新一轮。手机启动的任务会显示「可直达」，运行期间可继续补充消息或回答题卡，无需手动开启等待。任务结束后释放该会话。手机首页在 CodexRelay 名称下显示运行版本。
 
-若任务由电脑端独立启动，或电脑仍占用已结束的会话，Relay 会保留草稿。需要直接向仍在进行的桌面任务补充信息时，可在该任务中使用 `$relay:phone 等待手机消息`，两分钟内接收一次。只有点「排队发送」才会提交到 Codex 原生队列，接收前仍可撤回。断线后请先核对会话，再重试原消息。
+在手机点发送或提交回答时，Relay 优先直达。如果电脑仍占用会话，或前面已有消息在等待，Relay 会自动提交到 Codex 原生队列，接收前仍可撤回。需要直接向仍在进行的桌面任务补充信息时，可在该任务中使用 `$relay:phone 等待手机消息`，两分钟内接收一次。如果断线或无法确认是否送达，手机会保留原文。请先核对会话，再重试原消息。
 
 ## 编辑已配对设备
 
@@ -52,7 +52,7 @@ node tailscale-setup.mjs
 
 从 v1.8.1 起，服务恢复后，侧栏和本机管理页会自动加载新版界面。编辑设备或确认解除配对时会等操作结束再切换。也可以点右上角「刷新」重新加载界面和配对状态。从更早版本升级时，已打开的旧页面需要重新打开一次。
 
-v1.6.0 及更早版本请手动执行以下命令。打开新版解压目录下的 `windows` 文件夹，确认已有 `relay-local` 市场指向当前安装。先关闭以旧版运行目录为工作目录的终端。v1.7.0 及以上版本可直接一键升级至 v1.12.0。
+v1.6.0 及更早版本请手动执行以下命令。打开新版解压目录下的 `windows` 文件夹，确认已有 `relay-local` 市场指向当前安装。先关闭以旧版运行目录为工作目录的终端。v1.7.0 及以上版本可直接一键升级至 v1.12.1。
 
 ```powershell
 $app = Join-Path $env:LOCALAPPDATA 'CodexRelay\app'

@@ -296,8 +296,10 @@ test('Serve headers, origin, identity, pairing, method and API boundaries', asyn
   const offline=await api(path,{...answer,mode:'direct'},auth)
   assert.equal(offline.code,409)
   assert.equal(JSON.parse(offline.body).code,'DIRECT_UNAVAILABLE')
-  assert.equal((await api(path,{...answer,mode:'auto'},auth)).code,400)
-  assert.equal((await api(path,answer,auth)).code,200)
+  assert.equal((await api(path,{...answer,mode:'automatic'},auth)).code,400)
+  const submitted=await api(path,{...answer,mode:'auto'},auth)
+  assert.equal(submitted.code,200)
+  assert.equal(JSON.parse(submitted.body).queued,true)
   assert.equal((await api(path,answer,auth)).code,409)
   const opened=[]
   threads.open=(id,background)=>opened.push({id,background})
@@ -552,7 +554,7 @@ test('thread media endpoint serves scoped images and files while blocking sensit
   assert.equal((await get('/api/threads/' + tid + '/media/' + '0'.repeat(24), auth)).code, 404)
 })
 
-test('direct is the default for chat and answers, queue is an explicit second decision', async t=>{
+test('legacy clients without auto mode retain control of fallback for chat and answers', async t=>{
   const {threads,state,rpc,items,calls}=fixture(t)
   rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
   rpc.recent=[{turnId:'turn',item:ask}]
@@ -723,7 +725,7 @@ function nativeFixture(t) {
 
 test('phone resumes idle history once, steers the exact active turn, retains follow-ups and releases the writer', async t=>{
   const {native,chat,send,threads,rpc,items,state}=nativeFixture(t)
-  const first=chat(), more=chat('补充消息')
+  const first={...chat(),mode:'auto'}, more={...chat('补充消息'),mode:'auto'}
   assert.equal((await send(first)).started,true)
   assert.equal((await threads.detail(threadId)).directReady,true)
   assert.equal((await send(more)).started,false)
@@ -773,7 +775,7 @@ test('active desktop, queue, stale resume, account mismatch and writer lock do n
 
 test('only one start is admitted and missing acknowledgements cannot trigger retries or queue writes',async t=>{
   const {native,chat,send,items}=nativeFixture(t)
-  const first=chat()
+  const first={...chat(),mode:'auto'}
   native.drop=true
   const both=await Promise.allSettled([send(first),send(first)])
   assert.equal(both.every(r=>r.status==='rejected'),true)
@@ -797,7 +799,7 @@ test('only the live non-secret user prompt can be answered, with original ids an
   const page=await threads.detail(threadId)
   const card=page.messages.at(-1)
   assert.deepEqual(card.questions[0].options,['甲','乙'])
-  const body={messageId:card.id,requestId:randomUUID(),answers:['乙','手机补充'],mode:'direct'}
+  const body={messageId:card.id,requestId:randomUUID(),answers:['乙','手机补充'],mode:'auto'}
   await assert.rejects(threads.answer(threadId,{...body,mode:'queue'}),{status:409})
   assert.deepEqual(replies,[])
   assert.equal((await threads.answer(threadId,body)).direct,true)
@@ -826,4 +828,63 @@ test('Codex attachment headers are presentation metadata and cannot grant access
   assert.equal(threads.formatMessage(thread,{id:'t'},user(wrapper)).attachments,undefined)
   const literal='示例：'+wrapper
   assert.equal(threads.formatMessage(thread,{id:'t'},user(literal)).text,literal)
+})
+
+test('auto queues a locked thread once with the same request ID, preserves order and supports undo',async t=>{
+  const {native,chat,send,threads,calls,items}=nativeFixture(t)
+  native.failure=Object.assign(new Error('locked'),{writerBusy:true})
+  const first={...chat(),mode:'auto'}
+  assert.equal((await send(first)).queued,true)
+  assert.equal((await send(first)).queued,true)
+  assert.equal(calls.filter(([method])=>method==='thread/queue/add').length,1)
+  assert.equal(items[0].clientUserMessageId,first.requestId)
+  assert.equal((await send({...chat('继续'),mode:'auto'})).queued,true)
+  assert.deepEqual(native.calls,['resume'])
+  const queue=await threads.queue(threadId)
+  assert.deepEqual(queue.map(q=>q.text),[first.text,'继续'])
+  assert.ok(queue.every(q=>q.canCancel))
+  await threads.cancel(threadId,queue[0].id)
+  assert.equal(items.length,1)
+})
+
+test('auto queues desktop messages and pending async answers without starting another writer',async t=>{
+  const {native,chat,send,threads,rpc,items}=nativeFixture(t)
+  rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
+  rpc.recent=[{turnId:'turn',item:ask}]
+  assert.equal((await send({...chat(),mode:'auto'})).queued,true)
+  const body={mode:'auto',messageId:'turn/'+ask.id,answers:['发布','说明'],requestId:randomUUID()}
+  const result=await threads.answer(threadId,body)
+  assert.equal(result.state,'answered')
+  assert.equal(result.queued,true)
+  const page=await threads.detail(threadId)
+  assert.equal(page.messages[0].questions[0].delivery,'waiting')
+  assert.equal(page.queued[1].text,'发布\n说明')
+  await assert.rejects(threads.answer(threadId,{...body,requestId:randomUUID()}),{status:409})
+  assert.equal(items.length,2)
+  assert.deepEqual(native.calls,[])
+})
+
+test('auto revalidates the question before queueing and rejects a closed request',async t=>{
+  const {threads,rpc,items}=nativeFixture(t)
+  rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
+  let reads=0
+  rpc.itemPage=()=>({data:++reads===1?[{turnId:'turn',item:ask}]:[]})
+  const body={mode:'auto',messageId:'turn/'+ask.id,answers:['发布','说明'],requestId:randomUUID()}
+  await assert.rejects(threads.answer(threadId,body),{status:409})
+  assert.ok(reads>=2)
+  assert.equal(items.length,0)
+})
+
+test('auto does not queue on writer failure, thread mismatch or unexpected history changes',async t=>{
+  const {native,chat,send,items}=nativeFixture(t)
+  const body={...chat(),mode:'auto'}
+  native.failure=new Error('disconnected')
+  await assert.rejects(send(body),{code:'DIRECT_UNAVAILABLE'})
+  native.failure=null
+  native.wrongId=randomUUID()
+  await assert.rejects(send(body),{code:'DIRECT_UNAVAILABLE'})
+  native.wrongId=null
+  native.changed={id:'changed',status:'completed'}
+  await assert.rejects(send(body),{code:'DIRECT_UNAVAILABLE'})
+  assert.equal(items.length,0)
 })
