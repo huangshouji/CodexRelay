@@ -25,7 +25,7 @@ npm run check
 | 目录或文件 | 职责 |
 | --- | --- |
 | `public/` | iPhone 网页与本地状态 |
-| `manager/` | Mac 配对管理界面 |
+| `manager/`、`windows/manager/` | 桌面配对管理界面，两个平台共享交互脚本 |
 | `plugins/relay/` | 插件清单、技能、MCP 侧栏入口与页面通信 |
 | `lib/http.mjs`、`lib/manager.mjs` | 手机、本机及管理接口 |
 | `lib/state.mjs` | 授权、会话凭证摘要与消息回执 |
@@ -33,6 +33,10 @@ npm run check
 | `lib/releases.mjs`、`lib/updates.mjs`、`lib/upgrade-worker.mjs` | GitHub 版本检查、进度与本地升级回退 |
 | `install.mjs`、`scripts/setup.mjs`、`Pair.swift` | 环境检查、安装、升级及二维码 |
 | `test/` | 自动化回归测试 |
+
+## 更新用户指南
+
+[项目首页](README.md) 解释功能与手机端操作。[Windows 指南](windows/README.md) 和 [Mac 指南](docs/macos.md) 分别维护安装、更新和卸载步骤。[Tailscale 指南](docs/tailscale.md) 汇总两端共用的网络设置。修改操作流程时，同步核对 [英文说明](README.en.md) 和 [安全说明](SECURITY.md)。命令示例应说明当前目录，并使用虚构的设备和文件名。
 
 ## 提交与发布
 
