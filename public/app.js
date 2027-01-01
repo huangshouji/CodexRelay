@@ -213,6 +213,7 @@ function renderMissingChip(label, isImage) {
 }
 
 function renderImageAttachment(threadId, item, alt) {
+  if ((!alt || alt === item?.name) && /^codex-clipboard-[0-9a-f-]{36}\.\w+$/i.test(item?.name)) alt = '截图'
   if (!item || item.missing || !item.id) return renderMissingChip(alt || item?.name || '图片', true)
   const btn = el('button', 'media-image is-loading')
   btn.type = 'button'
@@ -578,8 +579,8 @@ async function submitDirect(view, action, body, valid = () => true) {
     if (error.code !== 'DIRECT_UNAVAILABLE') throw error
     if (view !== current || !valid() || $('confirm-dialog').open) return null
     const queue = await confirmAction({
-      title:'当前会话暂时无法直达',
-      message:'内容尚未发送。可在电脑当前会话中使用 $relay:phone 等待手机消息，看到「可直达」后重试。选择排队后，Codex 会在空闲时接收。',
+      title:'消息还没有发送',
+      message:(error.message || '这条会话暂时无法接收。') + ' 可保留草稿稍后重试，或排队交给桌面端处理。',
       cancelLabel:'保留草稿', confirmLabel:'排队发送'
     })
     if (!queue || view !== current || !valid()) return null
@@ -687,7 +688,7 @@ function questionCard(item) {
           update()
           return
         }
-        notice.textContent = result.direct ? '已直达当前任务' : result.queued ? '已回答，等待 Codex 接收' : '已回答'
+        notice.textContent = result.started ? '已回答，Codex 开始处理' : result.direct ? '已直达当前任务' : result.queued ? '已回答，等待 Codex 接收' : '已回答'
         toast(notice.textContent)
         send.hidden = true
       } catch (error) {
@@ -997,6 +998,7 @@ async function boot() {
   }
   try {
     const res = await api('session')
+    $('relay-version').textContent = res.version ? 'v' + res.version : ''
     host = res.host || '电脑'
     hostLabel = res.hostLabel || '电脑'
     allowPin = res.allowPin === true
@@ -1602,7 +1604,8 @@ function updateHeader() {
   $('title').textContent = $('title').title = title
   $('project').textContent = thread?.project || (Array.isArray(session.projectsMeta) ? '未归属项目' : host)
   $('project').title = thread?.cwd || ''
-  $('activity').textContent = current.directReady ? '可直达' : thread?.status === 'active' ? '进行中' : ''
+  $('activity').textContent = current.directReady ? '可直达' :
+    thread?.status === 'active' ? '电脑处理中' : thread?.status === 'idle' ? '空闲' : ''
   $('activity').classList.toggle('running', thread?.status === 'active')
   $('toggle-pin').setAttribute('aria-pressed', String(pinned))
   $('toggle-pin').setAttribute('aria-label', pinned ? '取消置顶' : '置顶会话')
@@ -1731,11 +1734,12 @@ function applyThread(v, data, older = false) {
   warning('chat-error')
   const status = $('status')
   status.replaceChildren()
-  const pending = Array.from(v.rows.values()).find(row => row.questions?.some(q => q.state === 'pending'))
+  const pending = Array.from(v.rows.values()).findLast(row => row.questions?.some(q => q.state === 'pending'))
   if (pending) {
     if (pending.node !== $('messages').lastElementChild || pending.node.offsetHeight > log.clientHeight)
       status.append(button('查看待回答的问题', () => pending.node.scrollIntoView({block:'start'}), 'jump-question'))
   }
+  else if (data.notice && !older) status.append(el('p', 'queue-note', data.notice))
   else if (v.thread?.status === 'active') status.append(el('div', 'running', 'Codex 正在处理…'))
   else if (!v.rows.size && !v.queued.length) status.append(el('p', 'placeholder', '此会话暂无消息'))
   renderOutgoing()
@@ -1931,7 +1935,7 @@ async function send(v, item) {
     const {queued, direct} = result
     if (exists) forget(v.id, requestId)
     if (direct && current === v) {
-      toast('已直达当前任务')
+      toast(result.started ? '已发送，Codex 开始处理' : '已直达当前任务')
       refreshThread(true)
     } else if (!direct && exists && current?.id === v.id) {
       current.accepted.push({ requestId, text, queued, time: Date.now(), baselineCount: current.rows.size })
