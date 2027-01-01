@@ -208,7 +208,7 @@ async function openFileViewer(threadId, item, displayName) {
 
 function renderMissingChip(label, isImage) {
   const node = el('span', 'media-missing')
-  node.append(icon(isImage ? 'file' : 'file'), el('span', 'truncate', (label || '附件') + '（不可访问）'))
+  node.append(icon('file'), el('span', 'truncate', (label || (isImage ? '图片' : '附件')) + '（不可访问）'))
   return node
 }
 
@@ -251,7 +251,7 @@ function renderFileCard(threadId, item, displayLabel) {
   info.append(el('span', 'file-name truncate', name))
   const metaParts = []
   if (item?.size != null) metaParts.push(formatSize(item.size))
-  if (item?.missing) metaParts.push('文件已移除或不可访问')
+  if (item?.missing) metaParts.push('当前电脑无法访问此文件')
   if (metaParts.length) info.append(el('span', 'file-meta', metaParts.join(' · ')))
   card.append(badge, info)
   if (!item?.missing && item?.id) {
@@ -268,9 +268,7 @@ function renderFileCard(threadId, item, displayLabel) {
 function renderFileChip(threadId, item, label) {
   const name = label || item?.name || '文件'
   if (!item || item.missing || !item.id) {
-    const chip = el('span', 'file-chip is-missing')
-    chip.append(icon('file'), el('span', 'truncate', name))
-    return chip
+    return renderMissingChip(name, item?.kind === 'image')
   }
   const chip = el('button', 'file-chip')
   chip.type = 'button'
@@ -339,23 +337,54 @@ function safeHref(raw) {
   return null
 }
 
+// Accept wrapped destinations and local paths with spaces for display only.
+// A link can open a local file only when the server supplied its media ID.
+const markdownLink = /(!?)\[([^\]\n]*)\]\([\s\u200b]*(<[^>\n]+>|(?:[A-Za-z]:[\\/]|\/|file:\/\/)(?:[^()\r\n]|\([^()\r\n]*\))+|[^()\s\u200b]+)[\s\u200b]*\)/
+const localTarget = /^(?:[a-z]:[\\/]|\/(?!\/)|file:\/\/|\.{1,2}\/)/i
+function linkInfo(match, media) {
+  const raw = match[3].replace(/^<(.+)>$/, '$1').replace(/[\s\u200b]+$/, '')
+  let item = media && Object.prototype.hasOwnProperty.call(media, raw) ? media[raw] : null
+  if (!item && localTarget.test(raw)) {
+    const image = match[1] || /\.(?:png|jpe?g|gif|webp|avif|bmp)$/i.test(raw)
+    item = {missing:true, kind:image ? 'image' : 'file', name:raw.split(/[\\/]/).pop()}
+  }
+  let label = match[2]
+  if (item && (!label || localTarget.test(label))) label = item.name
+  return {raw, item, label}
+}
+
+function imageGroup(text, ctx) {
+  if (!text.includes('](')) return
+  const images = []
+  let last = 0
+  for (const match of text.matchAll(new RegExp(markdownLink.source, 'g'))) {
+    if (!/^[\s·•、|,，]*$/.test(text.slice(last,match.index))) return
+    const {item, label} = linkInfo(match,ctx.media)
+    if (item?.kind !== 'image') return
+    images.push({item,label})
+    last = match.index + match[0].length
+  }
+  if (images.length < 2 || text.slice(last).trim()) return
+  const grid = el('div','image-grid')
+  for (const {item,label} of images) grid.append(renderImageAttachment(ctx.threadId,item,label))
+  return grid
+}
+
 function appendFormattedSegment(parent, text, ctx = {}) {
   const { threadId = '', media = null } = ctx
-  const pattern = /(!?)\[([^\]\n]+)\]\((<[^>\n]+>|[^()\s]+)\)|\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|\*([^*\n]+)\*/g
+  const emphasis = /\*\*([^*\n]+)\*\*|~~([^~\n]+)~~|\*([^*\n]+)\*/
+  const pattern = new RegExp(markdownLink.source + '|' + emphasis.source, 'g')
   let last = 0, match
   while ((match = pattern.exec(text)) !== null) {
     if (match.index > last) parent.append(text.slice(last, match.index))
     if (match[2] !== undefined) {
       const isImg = match[1] === '!'
-      const rawTarget = match[3].startsWith('<') && match[3].endsWith('>')
-        ? match[3].slice(1, -1)
-        : match[3]
-      const mediaItem = media && Object.prototype.hasOwnProperty.call(media, rawTarget) ? media[rawTarget] : null
-      if (mediaItem) {
-        if (mediaItem.kind === 'image' && isImg) parent.append(renderImageAttachment(threadId, mediaItem, match[2]))
-        else parent.append(renderFileChip(threadId, mediaItem, match[2]))
+      const {raw,item,label} = linkInfo(match,media)
+      if (item) {
+        if (item.kind === 'image' && isImg) parent.append(renderImageAttachment(threadId, item, label))
+        else parent.append(renderFileChip(threadId, item, label))
       } else {
-        const href = safeHref(rawTarget)
+        const href = safeHref(raw)
         if (href) {
           const link = el('a', 'md-link', match[2])
           link.setAttribute('href', href)
@@ -366,12 +395,12 @@ function appendFormattedSegment(parent, text, ctx = {}) {
           parent.append(match[0])
         }
       }
-    } else if (match[4] !== undefined) {
-      parent.append(el('strong', '', match[4]))
-    } else if (match[5] !== undefined) {
-      parent.append(el('del', '', match[5]))
-    } else if (match[6] !== undefined) {
-      parent.append(el('em', '', match[6]))
+    } else {
+      const formatted = el(match[4] ? 'strong' : match[5] ? 'del' : 'em')
+      const content = match[4] || match[5] || match[6]
+      if (content.includes('](')) appendFormattedSegment(formatted, content, ctx)
+      else formatted.append(content)
+      parent.append(formatted)
     }
     last = pattern.lastIndex
   }
@@ -403,7 +432,11 @@ const isQuote = line => /^ {0,3}>\s?(.*)$/.test(line)
 const isUl = line => /^ {0,3}[-*+]\s+(.*)$/.exec(line)
 const isOl = line => /^ {0,3}\d+[.)]\s+(.*)$/.exec(line)
 
-const isStandaloneMedia = line => /^\s*(!?)\[([^\]\n]*)\]\((<[^>\n]+>|[^()\s]+)\)\s*$/.exec(line)
+function isStandaloneMedia(line) {
+  const trimmed = line.trim()
+  const match = markdownLink.exec(trimmed)
+  return match && match[0] === trimmed ? match : null
+}
 
 function richText(text, ctx = {}) {
   const { threadId = '', media = null } = ctx
@@ -417,14 +450,11 @@ function richText(text, ctx = {}) {
       continue
     }
     const standaloneMatch = isStandaloneMedia(line)
-    if (standaloneMatch && media) {
-      const rawTarget = standaloneMatch[3].startsWith('<') && standaloneMatch[3].endsWith('>')
-        ? standaloneMatch[3].slice(1, -1)
-        : standaloneMatch[3]
-      const mediaItem = Object.prototype.hasOwnProperty.call(media, rawTarget) ? media[rawTarget] : null
-      if (mediaItem) {
-        if (mediaItem.kind === 'image') body.append(renderImageAttachment(threadId, mediaItem, standaloneMatch[2]))
-        else body.append(renderFileCard(threadId, mediaItem, standaloneMatch[2] || mediaItem.name))
+    if (standaloneMatch) {
+      const {item,label} = linkInfo(standaloneMatch,media)
+      if (item) {
+        if (item.kind === 'image') body.append(renderImageAttachment(threadId, item, label))
+        else body.append(renderFileCard(threadId, item, label))
         i++
         continue
       }
@@ -552,8 +582,14 @@ function richText(text, ctx = {}) {
       paraLines.push(nextLine)
       i++
     }
+    const paragraph = paraLines.join('\n')
+    const grid = imageGroup(paragraph,ctx)
+    if (grid) {
+      body.append(grid)
+      continue
+    }
     const p = el('p', 'text')
-    renderInline(p, paraLines.join('\n'), ctx)
+    renderInline(p, paragraph, ctx)
     body.append(p)
   }
   return body
@@ -1625,6 +1661,11 @@ addEventListener('popstate', route)
 addEventListener('hashchange', route)
 
 const log = $('log')
+log.addEventListener('click', event => {
+  if (event.target.matches('#log, #log > .column, #messages, #outgoing, #status, .message') &&
+      document.activeElement?.matches('#draft, .question-card textarea') &&
+      !window.getSelection()?.toString()) document.activeElement.blur()
+})
 const atBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80
 function bottom(smooth = false) {
   if (current) current.unread = false
@@ -1642,6 +1683,16 @@ log.onscroll = () => {
   $('latest').hidden = near
 }
 $('latest').onclick = () => bottom(true)
+// Loading an image or opening the keyboard can resize the log after
+// applyThread. Only follow if the reader was already at the latest message.
+if (typeof ResizeObserver === 'function') {
+  const followLatest = new ResizeObserver(() => {
+    if (current?.ready && $('latest').hidden && log.scrollHeight - log.clientHeight - log.scrollTop > 1)
+      bottom()
+  })
+  followLatest.observe(log)
+  followLatest.observe(log.querySelector('.column'))
+}
 
 function renderMessages(view, items, older) {
   const prev = view.rows

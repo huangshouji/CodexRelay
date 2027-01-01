@@ -577,3 +577,33 @@ test('chat uses a single automatic request without a queue dialog or client retr
   assert.equal(get('confirm-dialog').open,false)
   assert.deepEqual(calls,['auto','auto','auto','auto'])
 })
+
+test('rows of local image links become a gallery even across wrapped destinations and missing media',()=>{
+  const {richText}=loadApp()
+  const dir='/Volumes/Demo/project/previews/'
+  const text='[主畫面](\n'+dir+'title.png) · [戰鬥]('+dir+'battle.png) · [商店](<'+dir+'shop 2.png>) · [劇情]('+dir+'story (2).png)'
+  const media={
+    [dir+'title.png']:{kind:'image',id:'one',name:'title.png'},
+    [dir+'battle.png']:{kind:'image',id:'two',name:'battle.png'},
+    [dir+'shop 2.png']:{kind:'image',missing:true,name:'shop 2.png'}
+  }
+  const tree=richText(text,{threadId:'demo',media})
+  assert.equal(findAll(tree,n=>n.className==='image-grid').length,1)
+  assert.equal(findAll(tree,n=>n.tag==='img').length,2)
+  assert.equal(findAll(tree,n=>n.className==='media-missing').length,2)
+  assert.match(textOf(tree),/主畫面.*戰鬥.*商店.*劇情/)
+  assert.doesNotMatch(textOf(tree),/Volumes|\.png|\]\(/)
+  const unavailable=richText(text)
+  assert.equal(findAll(unavailable,n=>n.tag==='button'||n.tag==='a'||n.tag==='img').length,0)
+  assert.doesNotMatch(textOf(unavailable),/Volumes|\.png/)
+})
+
+test('inline local paths never become external links, including bold labels, without affecting code or HTTP links',()=>{
+  const {richText}=loadApp()
+  const path='C:/folder with spaces/release (2).zip'
+  const tree=richText('说明 **[项目]('+path+')** 和 [指南](https://example.com)\n\n[截图](/Volumes/Test/shot.png)')
+  assert.doesNotMatch(textOf(tree),/folder|Volumes|\.zip|\]\(/)
+  assert.match(textOf(tree),/项目.*指南.*截图/)
+  assert.deepEqual(findAll(tree,n=>n.tag==='a').map(n=>n.getAttribute('href')),['https://example.com/'])
+  assert.equal(textOf(richText(String.fromCharCode(96)+'[示例]('+path+')'+String.fromCharCode(96))),'[示例]('+path+')')
+})

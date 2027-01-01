@@ -888,3 +888,35 @@ test('auto does not queue on writer failure, thread mismatch or unexpected histo
   await assert.rejects(send(body),{code:'DIRECT_UNAVAILABLE'})
   assert.equal(items.length,0)
 })
+
+test('only visible heartbeat notifications appear in chat and previews, with Markdown intact',async t=>{
+  const {threads,rpc}=fixture(t)
+  const envelope=(decision,message)=>'<heartbeat>\n <automation_id>id-demo</automation_id>\n <decision>'+decision+'</decision>\n <message>'+message+'</message>\n</heartbeat>'
+  const quiet=envelope('DONT_NOTIFY','[检查结果](/tmp/hidden.png)')
+  const text='🔔 已更新 **新版本**\n\n- 说明\n\n[更新日志](https://example.com/changes)'
+  const notice=envelope('NOTIFY',text)
+  const example='示例\n\n~~~xml\n'+quiet+'\n~~~'
+  const fromUser={type:'userMessage',id:'4',content:[{type:'text',text:quiet}]}
+  rpc.turns=[{id:'turn',status:'completed',items:[
+    entry('agentMessage','1',quiet),entry('agentMessage','2',notice),entry('agentMessage','3',example),fromUser
+  ]}]
+  const {messages}=await threads.detail(threadId)
+  assert.deepEqual(messages.map(m=>m.text),[text,example,quiet])
+  assert.equal(threads.media.size,0)
+  assert.equal(threads.formatMessage(thread,{id:'turn'},entry('agentMessage','5',notice.slice(0,70))),undefined)
+  const call=rpc.call
+  rpc.call=async(method,args)=>method==='thread/list'?{data:[{...thread,name:quiet,preview:notice}]}:call(method,args)
+  const [summary]= (await threads.list()).threads
+  assert.equal(summary.title,'🔔 已更新 **新版本** - 说明 [更新日志](https://example.com/changes)')
+  assert.doesNotMatch(summary.preview,/automation_id|decision|heartbeat|hidden\.png/)
+})
+
+test('wrapped local destinations still resolve through the thread media registry',async t=>{
+  const {threads,dir}=fixture(t)
+  writeFileSync(join(dir,'one.png'),'a')
+  writeFileSync(join(dir,'two files.png'),'b')
+  const msg=threads.formatMessage({...thread,cwd:dir},{id:'t'},entry('agentMessage','i',
+    '[开始](\n one.png ) · [下一张](<two files.png>) · [网页](https://example.com)'))
+  assert.deepEqual(Object.keys(msg.media),['one.png','two files.png'])
+  assert.ok(Object.values(msg.media).every(item=>item.id && item.kind==='image'))
+})
