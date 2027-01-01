@@ -40,7 +40,7 @@ function status(){
   return {online,peers:tail.peers,note:tail.note,
     tail:online?{url:'https://'+tsConfig.host+'/'}:null}
 }
-const manager=managerServer(tsConfig,state,{network:status,stop,updates:createUpdater({codex})})
+const manager=managerServer(tsConfig,state,{threads,network:status,stop,updates:createUpdater({codex})})
 manager.keepAliveTimeout=60000
 manager.listen(config.managerPort,'127.0.0.1')
 await once(manager,'listening')

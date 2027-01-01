@@ -13,7 +13,7 @@ import { webServer } from '../lib/http.mjs'
 const threadId = randomUUID()
 const thread = { id:threadId, source:'vscode', cwd:'/demo/app', preview:'hello', name:'Demo',
   updatedAt:1, status:{type:'notLoaded'} }
-const params = () => ({ requestId: randomUUID(), text: 'test input' })
+const params = () => ({ mode:'queue', requestId: randomUUID(), text: 'test input' })
 const entry = (t, id, text) => ({ type:t, id, text })
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(),'relay-unit-'))

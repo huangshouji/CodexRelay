@@ -8,7 +8,7 @@
 
 电脑和手机应登录同一 Tailscale 账号。请启用 MagicDNS、私网 HTTPS 和 Serve。申请 HTTPS 证书时机器域名可能出现在公开的证书透明度日志中。电脑使用标签身份时无法自动核对同一账号，必须手动确认登记的手机和登录名。
 
-从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.10.1.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib`、`public`、`manager`、`plugins` 目录。脚本使用其中的共享核心模块与前端资源。
+从 [GitHub Releases](https://github.com/huangshouji/CodexRelay/releases/latest) 下载 `CodexRelay-v*.zip` 和 `SHA256SUMS`。用 `Get-FileHash .\CodexRelay-v1.11.0.zip -Algorithm SHA256` 核对摘要后解压完整目录，在 `windows` 目录打开 PowerShell。请保留同级 `lib`、`public`、`manager`、`plugins` 目录。脚本使用其中的共享核心模块与前端资源。
 
 ## 首次安装
 
@@ -32,7 +32,13 @@ node tailscale-setup.mjs
 
 首次升级后请在 Safari 刷新一次，或重新打开主屏幕上的 Relay。之后可点首页「会话」右侧的「刷新页面」载入新版界面。右上角原有图标只刷新列表。点聊天框或题卡旁的麦克风开始中文听写，点「完成」后可以改字，点「取消」恢复原文。浏览器或系统可能在线处理语音。Relay 只在你发送或提交时接收文字。若语音识别不可用，可以用 [iPhone 键盘听写](https://support.apple.com/zh-cn/guide/iphone/-iph2c0651d2/ios)。
 
-最近会话里的 Codex 异步提问支持点选、补充文字或直接自填。所有待答题填完后点「提交回答」。提交成功后显示「已回答」，其他 Relay 页面同步后会收起选项。回答仍通过桌面队列送达，在 Codex 接收前可以撤回。桌面原生提问可能仍然可见，无需再次作答。命令、文件和系统权限审批仍在电脑端处理。
+最近会话里的 Codex 异步提问支持点选、补充文字或直接自填。所有待答题填完后点「提交回答」。提交成功后显示「已回答」，其他 Relay 页面同步后会收起选项。桌面原生提问可能仍然可见，无需再次作答。命令、文件和系统权限审批仍在电脑端处理。
+
+## 手机直达和手动排队
+
+在电脑的当前 Codex 会话里输入 `$relay:phone 等待手机消息`。手机会话标题下显示「可直达」后，普通消息或整组题卡回答都会送进当前任务。每次最多等待两分钟，接收一次。接收端确认后，手机才显示「已直达当前任务」。直达内容作为本轮工具结果交给 Codex，无法从 Relay 撤回，也不会新增一轮桌面对话。
+
+未开启直达、等待已超时或会话空闲时，点「保留草稿」即可稍后重试。只有点「排队发送」才会提交到 Codex 原生队列，接收前仍可撤回。断线后请先核对会话，再重试原消息。
 
 ## 编辑已配对设备
 
@@ -46,7 +52,7 @@ node tailscale-setup.mjs
 
 从 v1.8.1 起，服务恢复后，侧栏和本机管理页会自动加载新版界面。编辑设备或确认解除配对时会等操作结束再切换。也可以点右上角「刷新」重新加载界面和配对状态。从更早版本升级时，已打开的旧页面需要重新打开一次。
 
-v1.6.0 及更早版本请手动执行以下命令。打开新版解压目录下的 `windows` 文件夹，确认已有 `relay-local` 市场指向当前安装。先关闭以旧版运行目录为工作目录的终端。v1.7.0 及以上版本可直接一键升级至 v1.10.1。
+v1.6.0 及更早版本请手动执行以下命令。打开新版解压目录下的 `windows` 文件夹，确认已有 `relay-local` 市场指向当前安装。先关闭以旧版运行目录为工作目录的终端。v1.7.0 及以上版本可直接一键升级至 v1.11.0。
 
 ```powershell
 $app = Join-Path $env:LOCALAPPDATA 'CodexRelay\app'

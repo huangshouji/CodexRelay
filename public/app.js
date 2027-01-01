@@ -81,11 +81,12 @@ function setConnStatus(mode) {
 }
 
 // In-page confirmation sheet avoids jarring native confirm() popups in iOS PWAs.
-function confirmAction({ title = '确认操作', message, confirmLabel = '确认', danger = false }) {
+function confirmAction({ title = '确认操作', message, confirmLabel = '确认', cancelLabel = '取消', danger = false }) {
   const dialog = $('confirm-dialog')
   if (!dialog || typeof dialog.showModal !== 'function') {
     return Promise.resolve(confirm(message))
   }
+  $('confirm-cancel').textContent = cancelLabel
   $('confirm-title').textContent = title
   $('confirm-message').textContent = message
   const ok = $('confirm-ok')
@@ -566,6 +567,26 @@ function renderAttachments(threadId, attachments) {
   return wrap
 }
 
+// Only a definite lack of a reader permits a separate, explicit queue
+// decision. Offline, timeouts, expired sessions and unknown receipts never do.
+async function submitDirect(view, action, body, valid = () => true) {
+  if (typeof view.directReady !== 'boolean') throw new Error('请先更新电脑上的 Relay，再刷新手机页面。')
+  const path = view.path + '/' + action
+  try {
+    return await api(path, {...body, mode:'direct'})
+  } catch (error) {
+    if (error.code !== 'DIRECT_UNAVAILABLE') throw error
+    if (view !== current || !valid() || $('confirm-dialog').open) return null
+    const queue = await confirmAction({
+      title:'当前会话暂时无法直达',
+      message:'内容尚未发送。可在电脑当前会话中使用 $relay:phone 等待手机消息，看到「可直达」后重试。选择排队后，Codex 会在空闲时接收。',
+      cancelLabel:'保留草稿', confirmLabel:'排队发送'
+    })
+    if (!queue || view !== current || !valid()) return null
+    return api(path, {...body, mode:'queue'})
+  }
+}
+
 function questionCard(item) {
   const view = current
   const card = el('form', 'question-card')
@@ -574,7 +595,13 @@ function questionCard(item) {
   send.type = 'submit'
   const notice = el('span', 'answer-notice')
   notice.setAttribute('role','status')
-  let busy = false, retry
+  const key = view.draftKey + ':answer:' + item.id
+  const saved = read(key, null)
+  let busy = false, retry = saved?.retry
+  function remember() {
+    const drafts = fields.map(f => f && {choice:f.choice, text:f.input.value})
+    save(key, {drafts, retry})
+  }
   function answers() {
     return fields.map(field => field ? [field.choice, field.input.value.trim()].filter(Boolean).join('\n') : null)
   }
@@ -601,7 +628,9 @@ function questionCard(item) {
     input.rows = 2
     input.maxLength = 16000
     input.setAttribute('aria-label',q.title)
-    const field = {input, choice:''}
+    const draft = saved?.drafts?.[index]
+    if (typeof draft?.text === 'string') input.value = draft.text
+    const field = {input, choice:q.options?.includes(draft?.choice) ? draft.choice : ''}
     fields.push(field)
     const options = []
     function mark() {
@@ -612,6 +641,7 @@ function questionCard(item) {
     for (const value of q.options) {
       const option = button('', () => {
         field.choice = field.choice === value ? '' : value
+        remember()
         mark()
       }, 'answer-option')
       option.value = value
@@ -622,7 +652,7 @@ function questionCard(item) {
     const custom = el('div','answer-custom')
     const mic = button('', () => dictate(input,mic), 'tool mic')
     voiceLabel(mic, false)
-    input.oninput = update
+    input.oninput = () => { remember(); update() }
     custom.append(input,mic)
     section.append(custom)
     mark()
@@ -640,14 +670,24 @@ function questionCard(item) {
       const values = answers()
       const signature = JSON.stringify(values)
       if (retry?.signature !== signature) retry = {signature,requestId:crypto.randomUUID()}
+      remember()
       busy = true
       update()
       for (const section of card.querySelectorAll('fieldset')) section.disabled = true
       notice.textContent = '正在提交…'
       try {
-        const result = await api(view.path+'/answer', {messageId:item.id, answers:values, requestId:retry.requestId})
+        const result = await submitDirect(view, 'answer',
+          {messageId:item.id, answers:values, requestId:retry.requestId}, () => card.isConnected)
+        if (result) save(key, null)
         if (view !== current) return
-        notice.textContent = result.queued ? '已回答，等待 Codex 接收' : '已回答'
+        if (!result) {
+          busy = false
+          for (const section of card.querySelectorAll('fieldset')) section.disabled = false
+          notice.textContent = '草稿已保留，未排队'
+          update()
+          return
+        }
+        notice.textContent = result.direct ? '已直达当前任务' : result.queued ? '已回答，等待 Codex 接收' : '已回答'
         toast(notice.textContent)
         send.hidden = true
       } catch (error) {
@@ -659,7 +699,7 @@ function questionCard(item) {
       }
       if (view === current) refreshThread(true)
     }
-  }
+  } else if (saved && item.questions.every(q => q.state === 'answered')) save(key, null)
   return card
 }
 
@@ -751,7 +791,7 @@ async function api(path, body) {
     showPair('配对已失效，请重新配对。')
     throw stale
   }
-  if (!response.ok) throw new Error(data.error || '操作失败，请稍后重试。')
+  if (!response.ok) throw Object.assign(new Error(data.error || '操作失败，请稍后重试。'), {code:data.code})
   return data
 }
 
@@ -1562,7 +1602,7 @@ function updateHeader() {
   $('title').textContent = $('title').title = title
   $('project').textContent = thread?.project || (Array.isArray(session.projectsMeta) ? '未归属项目' : host)
   $('project').title = thread?.cwd || ''
-  $('activity').textContent = thread?.status === 'active' ? '进行中' : ''
+  $('activity').textContent = current.directReady ? '可直达' : thread?.status === 'active' ? '进行中' : ''
   $('activity').classList.toggle('running', thread?.status === 'active')
   $('toggle-pin').setAttribute('aria-pressed', String(pinned))
   $('toggle-pin').setAttribute('aria-label', pinned ? '取消置顶' : '置顶会话')
@@ -1661,6 +1701,7 @@ function applyThread(v, data, older = false) {
     const hasNew = v.ready && !follow && (v.rows.size > prevCount ||
       (nextLast && (!prevLast || nextLast.id !== prevLast.id || nextLast.text !== prevLast.text)))
     if (hasNew) v.unread = true
+    v.directReady = data.directReady
     v.thread = data.thread
     v.queued = data.queued
     if (data.thread) {
@@ -1872,10 +1913,27 @@ async function send(v, item) {
   renderList()
   bottom()
   try {
-    const { queued } = await api(v.path + '/send', { text, requestId })
+    const result = await submitDirect(v, 'send', {text, requestId}, () => s.outbox.get(v.id).includes(item))
+    if (session !== s) return
     const exists = s.outbox.get(v.id).includes(item)
+    if (!result) {
+      if (exists && current === v && !voice && !$('draft').value && save(v.draftKey, text)) {
+        $('draft').value = text
+        updateDraft()
+        forget(v.id, requestId)
+        toast('草稿已保留，未排队')
+      } else if (exists) {
+        item.error = '未排队，内容已保留'
+        persist(v.id, s.outbox.get(v.id))
+      }
+      return
+    }
+    const {queued, direct} = result
     if (exists) forget(v.id, requestId)
-    if (exists && current?.id === v.id) {
+    if (direct && current === v) {
+      toast('已直达当前任务')
+      refreshThread(true)
+    } else if (!direct && exists && current?.id === v.id) {
       current.accepted.push({ requestId, text, queued, time: Date.now(), baselineCount: current.rows.size })
     }
   } catch (error) {

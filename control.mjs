@@ -1,3 +1,4 @@
+import { waitForPhone } from './lib/manager-core.mjs'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { join } from 'node:path'
@@ -5,6 +6,7 @@ import { admin } from './lib/admin.mjs'
 import { home, configPath, jsonRead, uuid } from './lib/state.mjs'
 
 async function main(action) {
+  if (action === 'wait') return waitForPhone()
   const s = await admin('/status')
   switch (action) {
     case 'status': {
@@ -35,7 +37,7 @@ async function main(action) {
       console.log('所有登录凭证和未使用的配对码均已撤销。已提交到 Codex 的任务不受影响。')
       return
     default:
-      throw new Error('支持 status、pair-window、handoff、revoke')
+      throw new Error('支持 status、pair-window、handoff、wait、revoke')
   }
 }
 main(process.argv[2]).catch(e => {

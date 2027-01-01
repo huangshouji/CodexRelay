@@ -7,9 +7,10 @@ const resources = new Map([
   ['/qrcode.js', ['manager/qrcode.js', 'text/javascript; charset=utf-8']]
 ])
 
-export function managerServer(config, state, { verify = sameUser, network, stop, updates } = {}) {
+export function managerServer(config, state, { verify = sameUser, network, stop, updates, threads } = {}) {
   return createManagerServer(config, state, {
     verify,
+    threads,
     network,
     updates,
     stop,

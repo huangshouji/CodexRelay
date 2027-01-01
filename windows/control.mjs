@@ -1,3 +1,4 @@
+import { waitForPhone } from './lib/manager-core.mjs'
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
@@ -77,6 +78,7 @@ async function startService() {
 }
 
 async function main(action, arg) {
+  if (action === 'wait') return waitForPhone()
   if (action === 'autostart') { await handleAutostart(arg); return }
   if (action === 'start') { await startService(); return }
   if (action === 'stop') { await api('shutdown', { id: 'shutdown' }); return }
@@ -103,7 +105,7 @@ async function main(action, arg) {
 
 const action = process.argv[2] || 'status'
 main(action, process.argv[3]).catch(err => {
-  if (action === 'autostart' || action === 'start') console.error(err?.message || '操作失败。')
+  if (action === 'wait' || action === 'autostart' || action === 'start') console.error(err?.message || '操作失败。')
   else console.error('未能执行，请在运行目录执行 .\\start.ps1 -Open，并在相应会话中重试。')
   process.exitCode = 1
 })

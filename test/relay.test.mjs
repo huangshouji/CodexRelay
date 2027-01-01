@@ -1,3 +1,4 @@
+import { createManagerServer } from '../lib/manager-core.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
@@ -13,7 +14,7 @@ import { webServer } from '../lib/http.mjs'
 const threadId = randomUUID()
 const thread = { id:threadId, source:'vscode', cwd:'/demo/app', preview:'hello', name:'Demo',
   updatedAt:1, status:{type:'notLoaded'} }
-const params = () => ({ requestId: randomUUID(), text: 'test input' })
+const params = () => ({ mode:'queue', requestId: randomUUID(), text: 'test input' })
 const entry = (t, id, text) => ({ type:t, id, text })
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(),'relay-unit-'))
@@ -119,7 +120,7 @@ test('async questions survive summary omission, submit together, stay cancellabl
   assert.equal(message.questions[0].state,'pending')
   assert.deepEqual(message.questions[0].options,ask.questions[0].options)
   assert.equal(message.text,'')
-  const body = {messageId:message.id,answers:['发布','测试 <按钮>'],requestId:randomUUID()}
+  const body = {mode:'queue',messageId:message.id,answers:['发布','测试 <按钮>'],requestId:randomUUID()}
   await assert.rejects(threads.answer(threadId,{...body,answers:['发布',' ']}),{status:400})
   await assert.rejects(threads.answer(threadId,{...body,messageId:'turn/unknown'}),{status:409})
   await assert.rejects(threads.answer(randomUUID(),body),{status:404})
@@ -152,7 +153,7 @@ test('all paired views close the form during queue handoff, then use the desktop
   const {threads,rpc,items,dir}=fixture(t)
   rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
   rpc.recent=[{turnId:'turn',item:ask}]
-  const body={messageId:'turn/'+ask.id,answers:['发布','说明'],requestId:randomUUID()}
+  const body={mode:'queue',messageId:'turn/'+ask.id,answers:['发布','说明'],requestId:randomUUID()}
   await threads.answer(threadId,body)
   const second=new Threads(rpc,new State(dir),()=>{})
   const status=async()=> (await second.detail(threadId)).messages[0].questions[0]
@@ -170,7 +171,7 @@ test('a different desktop answer closes the form and keeps the earlier phone ans
   const {threads,rpc,items}=fixture(t)
   rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
   rpc.recent=[{turnId:'turn',item:ask}]
-  const body={messageId:'turn/'+ask.id,answers:['发布','说明'],requestId:randomUUID()}
+  const body={mode:'queue',messageId:'turn/'+ask.id,answers:['发布','说明'],requestId:randomUUID()}
   await threads.answer(threadId,body)
   const text=items[0].input[0].text.replace('"answer":"发布"','"answer":"保留本机"')
   rpc.recent.unshift({turnId:'turn',item:{type:'userMessage',id:'reply',content:[{type:'text',text}],startedAtMs:1}})
@@ -190,7 +191,7 @@ test('answer wake-up waits for an active turn and opens the idle desktop once', 
   threads.open=async (...args)=>opened.push(args)
   rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
   rpc.recent=[{turnId:'turn',item:ask}]
-  await threads.answer(threadId,{messageId:'turn/'+ask.id,answers:['发布','测试'],requestId:randomUUID()})
+  await threads.answer(threadId,{mode:'queue',messageId:'turn/'+ask.id,answers:['发布','测试'],requestId:randomUUID()})
   t.mock.timers.tick(3000)
   await new Promise(resolve=>setImmediate(resolve))
   assert.equal(opened.length,0)
@@ -212,7 +213,7 @@ test('desktop replies with trailing newlines show only the answer and close the 
   assert.deepEqual(page.messages[0].questions.map(q=>q.state),['answered','answered'])
   assert.equal(page.messages[1].text,'回答 0\n回答 1')
   assert.doesNotMatch(JSON.stringify(page),/send_user_message_question_reply|questionItemId/)
-  await assert.rejects(threads.answer(threadId,{messageId:'first/call_123',answers:['a','b'],requestId:randomUUID()}),{status:409})
+  await assert.rejects(threads.answer(threadId,{mode:'queue',messageId:'first/call_123',answers:['a','b'],requestId:randomUUID()}),{status:409})
   const hidden={...ask,moderation:{display:{mode:'hide'}}}
   assert.equal(threads.formatMessage(thread,{id:'t'},hidden).questions,undefined)
   const literal='示例 '+raw
@@ -288,10 +289,14 @@ test('Serve headers, origin, identity, pairing, method and API boundaries', asyn
   rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
   rpc.recent=[{turnId:'turn',item:ask}]
   const path='/api/threads/'+threadId+'/answer'
-  const answer={messageId:'turn/call_123',answers:['发布','测试'],requestId:randomUUID()}
+  const answer={mode:'queue',messageId:'turn/call_123',answers:['发布','测试'],requestId:randomUUID()}
   assert.equal((await api(path,answer)).code,401)
   assert.equal((await api(path,answer,{...auth,origin:'https://other.example'})).code,403)
   assert.equal((await api(path,{...answer,method:'approve'},auth)).code,400)
+  const offline=await api(path,{...answer,mode:'direct'},auth)
+  assert.equal(offline.code,409)
+  assert.equal(JSON.parse(offline.body).code,'DIRECT_UNAVAILABLE')
+  assert.equal((await api(path,{...answer,mode:'auto'},auth)).code,400)
   assert.equal((await api(path,answer,auth)).code,200)
   assert.equal((await api(path,answer,auth)).code,409)
   const opened=[]
@@ -544,4 +549,137 @@ test('thread media endpoint serves scoped images and files while blocking sensit
   // Cross-thread & bogus media ID rejected
   assert.equal((await get('/api/threads/' + otherTid + '/media/' + imgMeta.id, auth)).code, 404)
   assert.equal((await get('/api/threads/' + tid + '/media/' + '0'.repeat(24), auth)).code, 404)
+})
+
+test('direct is the default for chat and answers, queue is an explicit second decision', async t=>{
+  const {threads,state,rpc,items,calls}=fixture(t)
+  rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
+  rpc.recent=[{turnId:'turn',item:ask}]
+  const chat={text:'手机消息',requestId:randomUUID()}
+  const body={messageId:'turn/'+ask.id,answers:['发布','说明'],requestId:randomUUID()}
+  await assert.rejects(threads.send(threadId,chat),{code:'DIRECT_UNAVAILABLE'})
+  await assert.rejects(threads.answer(threadId,body),{code:'DIRECT_UNAVAILABLE'})
+  assert.equal(items.length,0)
+  assert.deepEqual(state.data.receipts,{})
+  assert.equal(calls.filter(([m])=>m==='thread/queue/add').length,0)
+  await threads.send(threadId,{...chat,mode:'queue'})
+  await threads.answer(threadId,{...body,mode:'queue'})
+  assert.equal(items.length,2)
+})
+
+test('direct answer requires local acknowledgement, closes the card and never queues',async t=>{
+  const {threads,state,rpc,items,calls,dir}=fixture(t)
+  rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
+  rpc.recent=[{turnId:'turn',item:ask}]
+  const reader=threads.waitDirect(threadId,new AbortController().signal)
+  await new Promise(resolve=>setImmediate(resolve))
+  assert.equal((await threads.detail(threadId)).directReady,true)
+  const body={messageId:'turn/'+ask.id,answers:['保留本机','仅手机上的补充'],requestId:randomUUID(),mode:'direct'}
+  let done=false
+  const submit=threads.answer(threadId,body).finally(()=>{done=true})
+  const {ticket,content}=await reader
+  assert.deepEqual(content,{answers:[{question:'发布吗？',answer:'保留本机'},{question:'补充说明',answer:'仅手机上的补充'}]})
+  assert.equal(done,false)
+  assert.throws(()=>threads.acknowledgeDirect(threadId,randomUUID()),{status:409})
+  assert.throws(()=>threads.acknowledgeDirect(randomUUID(),ticket),{status:409})
+  await assert.rejects(threads.answer(threadId,{...body,mode:'queue'}),{status:409})
+  assert.equal((await threads.detail(threadId)).messages[0].questions[0].state,'pending')
+  threads.acknowledgeDirect(threadId,ticket)
+  assert.deepEqual(await submit,{state:'answered',direct:true,queued:false,ok:true})
+  assert.throws(()=>threads.acknowledgeDirect(threadId,ticket),{status:409})
+  const page=await threads.detail(threadId)
+  assert.equal(page.directReady,false)
+  assert.ok(page.messages[0].questions.every(q=>q.state==='answered'))
+  assert.equal(page.messages.at(-1).text,'保留本机\n仅手机上的补充')
+  assert.doesNotMatch(readFileSync(state.file,'utf8'),/仅手机上的补充/)
+  const reboot=new Threads(rpc,new State(dir),()=>{})
+  await assert.rejects(reboot.answer(threadId,{...body,mode:'queue',requestId:randomUUID()}),{status:409})
+  assert.equal(items.length,0)
+  assert.equal(calls.filter(([m])=>m==='thread/queue/add').length,0)
+})
+
+test('direct chat accepts one message, retries are idempotent and an ambiguous handoff cannot queue',async t=>{
+  const {threads,state,rpc,items}=fixture(t)
+  rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
+  for (const ack of [true,false]) {
+    const controller=new AbortController()
+    const reader=threads.waitDirect(threadId,controller.signal)
+    await new Promise(resolve=>setImmediate(resolve))
+    const chat={text:'下一条指令',requestId:randomUUID()}
+    const submission=threads.send(threadId,chat)
+    const {ticket,content}=await reader
+    assert.deepEqual(content,{text:chat.text})
+    await assert.rejects(threads.send(threadId,{...chat,mode:'queue'}),{status:409})
+    if (ack) {
+      threads.acknowledgeDirect(threadId,ticket)
+      assert.deepEqual(await submission,{ok:true,direct:true,queued:false})
+      assert.equal((await threads.send(threadId,{...chat,mode:'queue'})).direct,true)
+    } else {
+      controller.abort()
+      await assert.rejects(submission,{status:409})
+      await assert.rejects(threads.send(threadId,{...chat,mode:'queue'}),{status:409})
+    }
+    assert.equal(threads.receivers.size,0)
+  }
+  assert.doesNotMatch(readFileSync(state.file,'utf8'),/下一条指令/)
+  assert.equal(items.length,0)
+})
+
+test('a reader closes on turn change, desktop answer, timeout or disconnect',async t=>{
+  const {threads,rpc}=fixture(t)
+  rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
+  rpc.recent=[{turnId:'turn',item:ask}]
+  const ctrl=new AbortController()
+  const answered=threads.waitDirect(threadId,ctrl.signal)
+  await new Promise(resolve=>setImmediate(resolve))
+  await assert.rejects(threads.waitDirect(threadId,ctrl.signal),{status:409})
+  const rows=ask.questions.map((q,i)=>({questionItemId:JSON.stringify(['request_user_input_async',ask.id,i]),question:q.title,answer:'电脑先答'}))
+  const text='<send_user_message_question_reply>\n'+JSON.stringify(rows)+'\n</send_user_message_question_reply>'
+  rpc.recent.unshift({turnId:'turn',item:{type:'userMessage',id:'answer',content:[{type:'text',text}]}})
+  assert.equal((await threads.detail(threadId)).directReady,false)
+  assert.equal((await answered).status,'closed')
+  const moved=threads.waitDirect(threadId,ctrl.signal)
+  await new Promise(resolve=>setImmediate(resolve))
+  rpc.turns=[{id:'new',status:'inProgress',items:[]}]
+  await assert.rejects(threads.send(threadId,{...params(),mode:'direct'}),{code:'DIRECT_UNAVAILABLE'})
+  await threads.detail(threadId)
+  assert.equal((await moved).status,'closed')
+  const expired=threads.waitDirect(threadId,ctrl.signal,5)
+  await new Promise(resolve=>setTimeout(resolve,15))
+  assert.equal((await expired).status,'timeout')
+  const aborted=threads.waitDirect(threadId,ctrl.signal)
+  await new Promise(resolve=>setImmediate(resolve))
+  ctrl.abort()
+  assert.equal((await aborted).status,'closed')
+  assert.equal(threads.receivers.size,0)
+})
+
+test('local direct routes require the verified CLI, not web or forwarded requests',async t=>{
+  const {threads,state,rpc}=fixture(t)
+  rpc.turns=[{id:'turn',status:'inProgress',items:[]}]
+  const server=createManagerServer({},state,{threads,verify:()=>true})
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>{server.closeAllConnections();server.close()})
+  const origin='http://127.0.0.1:'+server.address().port
+  const post=(route,body={},headers={})=>fetch(origin+'/direct/'+route,{
+    method:'POST',body:JSON.stringify({id:threadId,...body}),
+    headers:{Origin:origin,'X-Relay-CLI':'1','X-Relay-Manager':'1','Content-Type':'application/json',...headers},
+    signal:AbortSignal.timeout(3000)
+  })
+  for (const headers of [{'X-Relay-CLI':'0'},{'Sec-Fetch-Site':'same-origin'},{'X-Forwarded-For':'100.64.0.1'}])
+    assert.equal((await post('wait',{},headers)).status,403)
+  assert.equal((await post('wait',{id:'invalid'})).status,403)
+  assert.equal((await post('wait',{other:true})).status,403)
+  assert.equal((await post('ack',{ticket:'bad'})).status,403)
+  const ready=new Promise(resolve=>threads.onChange(resolve))
+  const waiting=post('wait')
+  await ready
+  const chat={text:'直达测试',requestId:randomUUID()}
+  const sent=threads.send(threadId,chat)
+  const {ticket,content}=await (await waiting).json()
+  assert.deepEqual(content,{text:chat.text})
+  assert.equal((await post('ack',{ticket})).status,200)
+  assert.equal((await sent).direct,true)
+  assert.equal((await post('ack',{ticket})).status,409)
 })
