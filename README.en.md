@@ -53,6 +53,8 @@ npm run status
 
 The check should find your iPhone before you install. Installation registers the plugin, creates a user login agent and enables Serve. [Full Mac guide in Chinese](docs/macos.md)
 
+To skip login startup on first install, run `node install.mjs --no-autostart`. Run `node control.mjs start` or `node control.mjs stop` to control the service independently of `node control.mjs autostart on` or `off`. Run `node control.mjs pause` and enter `OFF` to suspend phone access while retaining browser authorizations. Manual updates back up the app, configuration and login item under `~/Library/Application Support/CodexRelay/previous-*` and attempt rollback on failure.
+
 Both platforms accept `RELAY_CODEX` and `RELAY_TAILSCALE` as absolute paths to compatible executable files if automatic discovery fails.
 
 ## 3. Pair the browser
@@ -81,11 +83,14 @@ One linked icon and its browser share expiry and revocation. Removing the pairin
 | Action | What to expect |
 | --- | --- |
 | Find a thread | Search by title, opening message or path. Filter by project or pin frequent conversations. Use `$relay:phone` on the computer to hand off a specific thread. |
+| Check unread threads | Blue dots and project counts reflect Codex read status when available. Tap **未读** to filter. Viewing the latest message in the foreground for half a second marks that revision as read in Codex. |
+| Mark all as read | Tap **全部已读** below the search box to update unread threads across all projects, including collapsed groups. A search or project filter triggers a confirmation because hidden results are included. New messages arriving during the operation stay unread. |
 | Send a message | An idle, released thread can resume immediately. **可直达** allows follow-ups during a phone-started task. If the desktop holds the thread, Relay queues eligible submissions automatically. **已排队** means waiting. Tap **撤回** before pickup to withdraw. |
 | Reach an active desktop turn | Ask the desktop task to run `$relay:phone 等待手机消息`. When **可直达** appears, send one message or set of answers within two minutes. |
 | Answer questions | Choose an option, add notes or type your own answer, then tap **提交回答**. **已回答** confirms submission. A queued reply may still be waiting for pickup. Avoid answering twice. |
 | Dictate | Tap the microphone and select **完成** to review or **取消** to restore the prior draft. Send manually. The browser or OS may process speech online. Relay receives only submitted text. [Keyboard dictation](https://support.apple.com/guide/iphone/iph2c0651d2/ios) is an alternative. |
-| Inspect results | Tap images to enlarge them. Preview supported text files or download available files. A path on another computer does not transfer its contents. |
+| Inspect results | Tap images to enlarge them. Tap a file name to preview supported text files up to 256 KiB or tap **下载** to download files up to 25 MiB. A path on another computer does not transfer its contents. |
+| Preview HTML | Tap a local `.html` or `.htm` file up to 5 MiB to view it full screen. Switch between **源码** (source) and **网页** (page). The preview supports embedded styles, images and scripts. It cannot load adjacent files or network resources. Closing the preview discards temporary input. |
 | Read annotations | Each comment appears with its selection. Tap **展开原文** to expand a long quote. Copying includes the selection and comment. |
 | Return to desktop | Tap the monitor icon and confirm. The conversation may appear on the computer screen. |
 
@@ -102,6 +107,6 @@ Keep new conversations, permission approvals, task interruption and file review 
 
 If the manager is unavailable, check the desktop service first. On Windows run `.\start.ps1 -Open` from `%LOCALAPPDATA%\CodexRelay\app`. On Mac use `状态.command` from the extracted package. For phone timeouts, check both Tailscale clients, the full QR address and `tailscale serve status`. The expected private HTTPS port is `7449` with a proxy to `http://127.0.0.1:17591`. Stop if Safari warns about the certificate. Verify the domain and HTTPS settings before retrying.
 
-For a new phone, first revoke the old authorization. On Windows use `node tailscale-setup.mjs` from the runtime directory to turn the previous registration `OFF`, then run it again to select the new phone and enter `ON`. On Mac rerun the installer after connecting your new phone to the same account. Pair the new browser.
+For a new phone, first revoke the old authorization. On Windows use `node tailscale-setup.mjs` from the runtime directory to turn the previous registration `OFF`, then run it again to select the new phone and enter `ON`. On Mac connect the new phone to the same account and run `node control.mjs devices`. Select every phone you want to keep, then enter `ON`. Pair the new browser.
 
 For development use `npm run check` and `npm --prefix windows test`. See the [MIT license](LICENSE). Codex Relay is independent of OpenAI and Tailscale.

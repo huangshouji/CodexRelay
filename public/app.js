@@ -119,10 +119,14 @@ for (const id of ['options', 'confirm-dialog', 'lightbox', 'file-viewer']) {
     dialog.addEventListener('click', event => {
       if (event.target === dialog) dialog.close()
     })
+    dialog.addEventListener('close', () => scheduleRead(current))
   }
 }
 if ($('lightbox-close')) $('lightbox-close').onclick = () => $('lightbox').close()
 if ($('viewer-close')) $('viewer-close').onclick = () => $('file-viewer').close()
+$('file-viewer').onclose = () => {
+  if (!$('file-viewer').open) resetFileViewer()
+}
 
 const blobCache = new Map()
 function clearBlobCache() {
@@ -144,14 +148,15 @@ function fileExtension(name) {
   return m ? m[1].toUpperCase() : 'FILE'
 }
 
-async function fetchMediaBlob(threadId, mediaId, preview = false) {
+async function fetchMediaBlob(threadId, mediaId, preview = false, signal) {
   const key = mediaId + (preview ? ':p' : '')
   if (!preview && blobCache.has(key)) return blobCache.get(key)
   const url = '/api/threads/' + encodeURIComponent(threadId) + '/media/' + encodeURIComponent(mediaId) + (preview ? '?preview=1' : '')
   const res = await fetch(url, {
     headers: token ? { Authorization: 'Bearer ' + token } : {},
-    cache: 'no-store', redirect: 'error', credentials: 'omit'
+    cache: 'no-store', redirect: 'error', credentials: 'omit', signal
   })
+  if (signal?.aborted) throw stale
   if (res.status === 401) {
     showPair('配对已失效，请重新配对。')
     throw stale
@@ -189,20 +194,83 @@ function openLightbox(threadId, item, url, caption) {
   dialog.showModal()
 }
 
+let fileView = null
+
+function resetFileViewer() {
+  fileView?.abort()
+  fileView = null
+  $('viewer-page').replaceChildren()
+  $('viewer-page').hidden = $('viewer-toggle').hidden = true
+  $('viewer-content').hidden = $('viewer-copy').hidden = false
+  $('viewer-title').textContent = $('viewer-content').textContent = ''
+  $('viewer-copy').onclick = $('viewer-toggle').onclick = $('viewer-download').onclick = null
+}
+
+function renderWebPage(text, signal) {
+  const page = $('viewer-page')
+  const source = $('viewer-content')
+  const toggle = $('viewer-toggle')
+  const frame = el('iframe')
+  frame.title = $('viewer-title').textContent
+  frame.setAttribute('sandbox', 'allow-scripts')
+  frame.src = '/html-preview'
+
+  // The shell has its own CSP. Only its opaque, current frame may receive
+  // the file, once, via a private port. No Relay credentials enter the frame.
+  function stopWaiting() {
+    clearTimeout(timer)
+    window.removeEventListener('message', ready)
+    signal.removeEventListener('abort', stopWaiting)
+  }
+  function ready(event) {
+    if (!event.source || event.source !== frame.contentWindow || event.origin !== 'null' ||
+        event.data !== 'relay:html-preview' || event.ports?.length !== 1 || !$('file-viewer').open) return
+    stopWaiting()
+    event.ports[0].postMessage(text)
+    event.ports[0].close()
+    source.textContent = text
+    toggle.hidden = false
+    toggle.onclick = () => showPage(page.hidden)
+    showPage(true)
+  }
+  function showPage(rendered) {
+    page.hidden = !rendered
+    source.hidden = $('viewer-copy').hidden = rendered
+    toggle.textContent = rendered ? '源码' : '网页'
+  }
+  const timer = setTimeout(() => {
+    stopWaiting()
+    page.replaceChildren()
+    source.textContent = '网页加载失败，以下是文件源码。\n\n' + text
+    $('viewer-copy').hidden = false
+  }, 12000)
+  signal.addEventListener('abort', stopWaiting, { once: true })
+  window.addEventListener('message', ready)
+  page.replaceChildren(frame)
+}
+
 async function openFileViewer(threadId, item, displayName) {
   const dialog = $('file-viewer')
-  if (!dialog) return
+  resetFileViewer()
+  fileView = new AbortController()
+  const { signal } = fileView
+  const html = /\.html?$/i.test(item.name)
+  dialog.classList.toggle('web-view', html)
   $('viewer-title').textContent = displayName || item.name || '文件预览'
   $('viewer-content').textContent = '正在加载…'
+  $('viewer-content').scrollTop = $('viewer-content').scrollLeft = 0
   $('viewer-download').onclick = () => downloadMedia(threadId, item)
-  $('viewer-copy').onclick = null
+  $('viewer-copy').hidden = true
   dialog.showModal()
   try {
-    const { text } = await fetchMediaBlob(threadId, item.id, true)
-    $('viewer-content').textContent = text
+    const { text } = await fetchMediaBlob(threadId, item.id, true, signal)
+    if (signal.aborted || !dialog.open) return
     $('viewer-copy').onclick = () => copy(text, $('viewer-copy'))
+    if (html) return renderWebPage(text, signal)
+    $('viewer-content').textContent = text
+    $('viewer-copy').hidden = false
   } catch (err) {
-    if (err !== stale) $('viewer-content').textContent = '无法预览此文件，请尝试下载查看。'
+    if (!signal.aborted && err !== stale) $('viewer-content').textContent = '无法预览此文件，请尝试下载查看。'
   }
 }
 
@@ -247,20 +315,21 @@ function renderFileCard(threadId, item, displayLabel) {
   const name = displayLabel || item?.name || '文件'
   const card = el('div', 'file-card')
   const badge = el('span', 'file-ext', fileExtension(item?.name || name))
-  const info = el('div', 'file-info')
+  const info = el('span', 'file-info')
   info.append(el('span', 'file-name truncate', name))
   const metaParts = []
   if (item?.size != null) metaParts.push(formatSize(item.size))
   if (item?.missing) metaParts.push('当前电脑无法访问此文件')
   if (metaParts.length) info.append(el('span', 'file-meta', metaParts.join(' · ')))
-  card.append(badge, info)
+  if (item?.id && !item.missing && item.previewable) {
+    const open = button('', () => openFileViewer(threadId, item, name), 'file-open')
+    open.append(badge, info, el('span', 'file-btn secondary', '预览'))
+    card.append(open)
+  } else {
+    card.append(badge, info)
+  }
   if (!item?.missing && item?.id) {
-    const actions = el('div', 'file-actions')
-    if (item.previewable) {
-      actions.append(button('预览', () => openFileViewer(threadId, item, name), 'file-btn secondary'))
-    }
-    actions.append(button('下载', () => downloadMedia(threadId, item), 'file-btn'))
-    card.append(actions)
+    card.append(button('下载', () => downloadMedia(threadId, item), 'file-btn'))
   }
   return card
 }
@@ -860,7 +929,6 @@ function showPair(error = '') {
   $('options').close()
   if ($('confirm-dialog')?.open) $('confirm-dialog').close()
   if ($('lightbox')?.open) $('lightbox').close()
-  if ($('file-viewer')?.open) $('file-viewer').close()
   clearBlobCache()
   $('app').hidden = $('splash').hidden = true
   $('welcome').hidden = $('pair').hidden = false
@@ -1115,6 +1183,7 @@ function start(linked = false) {
     collapsed: new Set(read(prefix + 'collapsed', [])),
     expandedProjects: new Set(),
     threads: [],
+    unreadOnly: false,
     projectsMeta: null,
     rows: new Map(),
     sections: new Map(),
@@ -1317,8 +1386,8 @@ function localStatus(id) {
   return read(session.prefix + 'draft:' + id, '') ? '草稿' : ''
 }
 
-function ensureSection(key, label, { kind = 'project', count = 0, active = false, collapsed = false, cwd = '' } = {}) {
-  const signature = JSON.stringify([kind, label, count, active, cwd])
+function ensureSection(key, label, { kind = 'project', count = 0, unread = 0, active = false, collapsed = false, cwd = '' } = {}) {
+  const signature = JSON.stringify([kind, label, count, unread, active, cwd])
   let cached = session.sections.get(key)
   if (!cached) {
     const cls = kind === 'pinned' ? 'is-pinned' : kind === 'unassigned' ? 'is-unassigned' : 'is-project'
@@ -1332,13 +1401,14 @@ function ensureSection(key, label, { kind = 'project', count = 0, active = false
     const nameEl = el('span', 'group-name truncate', label)
     const activeDot = el('span', 'group-active')
     activeDot.setAttribute('aria-label', '有进行中的会话')
+    const unreadEl = el('span', 'group-unread')
     const countEl = el('span', 'group-count', String(count))
     const chevron = icon('down')
     chevron.classList.add('group-chevron')
-    header.append(badge, nameEl, activeDot, countEl, chevron)
+    header.append(badge, nameEl, activeDot, unreadEl, countEl, chevron)
     const body = el('div', 'group-body')
     card.append(header, body)
-    cached = { signature: '', card, header, nameEl, activeDot, countEl, body }
+    cached = { signature: '', card, header, nameEl, activeDot, unreadEl, countEl, body }
     session.sections.set(key, cached)
   }
   if (cached.signature !== signature) {
@@ -1346,6 +1416,8 @@ function ensureSection(key, label, { kind = 'project', count = 0, active = false
     cached.nameEl.textContent = label
     cached.header.title = cwd || label
     cached.activeDot.hidden = !active
+    cached.unreadEl.hidden = !unread
+    cached.unreadEl.textContent = unread + ' 未读'
     cached.countEl.textContent = String(count)
   }
   cached.card.classList.toggle('is-collapsed', collapsed)
@@ -1358,16 +1430,27 @@ function rowFor(thread, time, { showProject = false, pinned = false } = {}) {
   const { id, title, project, preview, status } = thread
   const local = localStatus(id)
   const showMeta = showProject || !!local || status === 'active'
-  const signature = JSON.stringify([title, project, preview, time, status, local, showProject, pinned])
+  const signature = JSON.stringify([title, project, preview, time, status, local, showProject, pinned, thread.unread])
   let cached = session.rows.get(id)
   if (cached?.signature !== signature) {
     const wrap = el('div', 'row-item' + (pinned ? ' is-pinned' : ''))
     const row = button('', () => {
-      if (id === current?.id) return
+      if (id === current?.id) {
+        current.passive = false
+        scheduleRead(current)
+        return
+      }
       history.pushState({ relay: !current }, '', '#/' + encodeURIComponent(id))
       openThread(id)
     }, 'row')
     const top = el('span', 'row-top')
+    if (thread.unread) {
+      const dot = el('span', 'unread-dot')
+      dot.setAttribute('role', 'img')
+      dot.setAttribute('aria-label', '有未读消息')
+      top.append(dot)
+      wrap.classList.add('is-unread')
+    }
     top.append(el('span', 'truncate', title), el('time', '', time))
     row.append(top)
     if (preview && !preview.startsWith(title)) row.append(el('span', 'preview truncate', preview))
@@ -1402,6 +1485,7 @@ function renderSection(nodes, key, label, items, { kind = 'project', cwd = '', f
   const section = ensureSection(key, label, {
     kind,
     count: items.length,
+    unread: items.filter(t => t.unread).length,
     active: items.some(t => t.status === 'active'),
     collapsed,
     cwd
@@ -1422,7 +1506,8 @@ function renderSection(nodes, key, label, items, { kind = 'project', cwd = '', f
       }
       if (!showAll) {
         const more = items.length - visible.length
-        rowNodes.push(button('展开其余 ' + more + ' 条', () => {
+        const unseen = items.slice(visible.length).filter(t => t.unread).length
+        rowNodes.push(button('展开其余 ' + more + ' 条' + (unseen ? ' · ' + unseen + ' 未读' : ''), () => {
           session.expandedProjects.add(key)
           renderList()
         }, 'group-more'))
@@ -1438,12 +1523,89 @@ function renderSection(nodes, key, label, items, { kind = 'project', cwd = '', f
   nodes.push(section.card)
 }
 
+$('unread-filter').onclick = () => {
+  if (!session) return
+  session.unreadOnly = !session.unreadOnly
+  $('threads').scrollTop = 0
+  renderList()
+}
+
+function applyReadReceipts(read) {
+  for (const row of session.threads) {
+    if (row.readRevision && read.get(row.id) === row.readRevision) row.unread = false
+  }
+  const open = current?.thread
+  if (open?.readRevision && read.get(open.id) === open.readRevision) open.unread = false
+}
+
+$('read-all').onclick = async () => {
+  const s = session
+  if (!s || s.markingAll) return
+  // Snapshot before the first await. Newly arrived messages must stay unread,
+  // including those in threads that haven't reached their batch yet.
+  const pending = s.threads.filter(t => t.unread && t.readRevision)
+    .map(t => ({id:t.id, revision:t.readRevision}))
+  if (!pending.length) return
+  if ($('query').value.trim() || $('projects').value) {
+    const ok = await confirmAction({
+      title: '将全部 ' + pending.length + ' 个会话标为已读？',
+      message: '包括筛选范围外的未读会话。电脑上的已读状态也会同步更新。',
+      confirmLabel: '全部已读'
+    })
+    if (!ok || s !== session || s.markingAll) return
+  }
+  let done = 0, skipped = 0, failed = 0
+  s.markingAll = true
+  renderList()
+  try {
+    for (let i = 0; i < pending.length; i += 50) {
+      const threads = pending.slice(i, i + 50)
+      const result = await api('threads/read-all', {threads})
+      if (s !== session) return
+      const read = new Set(result.read)
+      applyReadReceipts(new Map(threads.filter(t => read.has(t.id)).map(t => [t.id, t.revision])))
+      done += read.size
+      skipped += result.skipped
+      failed += result.failed
+      if (i + 50 < pending.length) renderList()
+    }
+    const summary = ['已将 ' + done + ' 个会话标为已读']
+    if (skipped) summary.push(skipped + ' 个已变化，已跳过')
+    if (failed) summary.push(failed + ' 个失败，请重试')
+    toast(summary.join('，'))
+  } catch (error) {
+    if (s === session && error !== stale) toast('未能确认全部结果，请刷新后重试')
+  } finally {
+    if (s === session) {
+      s.markingAll = false
+      if (!s.threads.some(t => t.unread)) s.unreadOnly = false
+      renderList()
+      refreshList()
+    }
+  }
+}
+
 function renderList() {
   if (!session) return
   const query = $('query').value
   const filter = $('projects').value
-  const forceExpand = Boolean(query.trim() || filter)
-  const { total, pinned, projects, unassigned } = buildGroups(session.threads, {
+  const unread = session.threads.filter(t => t.unread)
+  const unreadFilter = $('unread-filter')
+  const busy = !!session.markingAll
+  unreadFilter.hidden = !unread.length && !session.unreadOnly && !busy
+  $('unread-tools').hidden = unreadFilter.hidden
+  const readAll = $('read-all')
+  readAll.hidden = !busy && !unread.some(t => t.readRevision)
+  readAll.disabled = busy
+  $('read-all-label').textContent = busy ? '标记中…' : '全部已读'
+  unreadFilter.textContent = '未读 ' + unread.length
+  unreadFilter.setAttribute('aria-pressed', String(session.unreadOnly))
+  unreadFilter.setAttribute('aria-label', (session.unreadOnly ? '显示全部会话' : '只看未读会话') + '，共 ' + unread.length + ' 个未读会话')
+  const otherUnread = unread.some(t => t.id !== current?.id)
+  $('return').classList.toggle('other-unread', otherUnread)
+  $('return').setAttribute('aria-label', otherUnread ? '返回会话列表，其他会话有未读消息' : '返回会话列表')
+  const forceExpand = Boolean(query.trim() || filter || session.unreadOnly)
+  const { total, pinned, projects, unassigned } = buildGroups(session.unreadOnly ? unread : session.threads, {
     pins: session.pins,
     unpinned: session.unpinned,
     query,
@@ -1464,11 +1626,12 @@ function renderList() {
   }
 
   if (!total) {
-    if (query.trim() || filter) {
+    if (forceExpand) {
       const empty = el('div', 'empty-state')
       empty.append(
-        el('p', 'placeholder', '没有匹配的会话'),
+        el('p', 'placeholder', session.unreadOnly ? '没有符合条件的未读会话' : '没有匹配的会话'),
         button('重置筛选', () => {
+          session.unreadOnly = false
           $('query').value = ''
           if ($('clear-query')) $('clear-query').hidden = true
           $('projects').value = ''
@@ -1563,7 +1726,7 @@ function applyList(s, { threads, projects }) {
   if (s.initial && !current && !phone.matches && threads.length) {
     const first = threads.find(t => isPinned(t, s.pins, s.unpinned)) || threads[0]
     history.replaceState(null, '', '#/' + encodeURIComponent(first.id))
-    openThread(first.id)
+    openThread(first.id, true)
   }
   s.initial = false
 }
@@ -1641,6 +1804,8 @@ function updateLatestButton() {
 }
 
 function closeThread() {
+  clearTimeout(current?.readTimer)
+  if ($('file-viewer').open) $('file-viewer').close()
   cancelVoice()
   const hadThread = !!current
   $('draft').blur()
@@ -1656,7 +1821,9 @@ function closeThread() {
   if (hadThread && session) startStream()
 }
 
-function openThread(id) {
+function openThread(id, passive = false) {
+  clearTimeout(current?.readTimer)
+  if ($('file-viewer').open) $('file-viewer').close()
   cancelVoice()
   $('draft').blur()
   const s = session
@@ -1664,7 +1831,7 @@ function openThread(id) {
   const draftKey = s.prefix + 'draft:' + id
   current = {
     id, path: 'threads/' + encodeURIComponent(id), thread, draftKey, rows: new Map(),
-    queued: [], cursor: null, ready: false, accepted: [], cancelling: new Set(), unread: false
+    queued: [], cursor: null, ready: false, accepted: [], cancelling: new Set(), unread: false, passive
   }
   if (!s.outbox.has(id)) s.outbox.set(id, read(s.prefix + 'out:' + id, []))
   $('app').classList.add('reading')
@@ -1742,6 +1909,40 @@ log.addEventListener('click', event => {
       !window.getSelection()?.toString()) document.activeElement.blur()
 })
 const atBottom = () => log.scrollHeight - log.scrollTop - log.clientHeight < 80
+// The transcript supplies its own revision. A newer sidebar row must never
+// be acknowledged on the strength of an older, still-visible transcript.
+function scheduleRead(view) {
+  if (!view?.ready || !view.thread?.unread || !view.thread.readRevision || view.passive) return
+  const revision = view.thread.readRevision
+  const visible = () => current === view && !document.hidden && !$('chat').hidden &&
+    view.thread.readRevision === revision && view.thread.unread && view.rows.size &&
+    !document.querySelector?.('dialog[open]') && log.clientHeight > 0 && atBottom()
+  clearTimeout(view.readTimer)
+  if (!visible() || view.readPending === revision) return
+  view.readTimer = setTimeout(async () => {
+    if (!visible()) return
+    view.readPending = revision
+    try {
+      const result = await api(view.path + '/read', {revision})
+      if (view !== current || view.thread.readRevision !== revision || result.unread !== false) return
+      applyReadReceipts(new Map([[view.id, revision]]))
+      renderList()
+    } catch (error) {
+      // Do not retry a conflicting revision. The next transcript or a
+      // manual refresh can supply the state for the newly visible messages.
+      if (error !== stale && view === current) refreshList()
+    } finally {
+      if (view.readPending === revision) view.readPending = null
+    }
+  }, 500)
+}
+$('chat').addEventListener('pointerdown', () => {
+  if (current?.passive) {
+    current.passive = false
+    scheduleRead(current)
+  }
+})
+
 function bottom(smooth = false) {
   if (current) current.unread = false
   updateLatestButton()
@@ -1756,6 +1957,7 @@ log.onscroll = () => {
     updateLatestButton()
   }
   $('latest').hidden = near
+  scheduleRead(current)
 }
 $('latest').onclick = () => bottom(true)
 // Loading an image or opening the keyboard can resize the log after
@@ -1817,6 +2019,7 @@ function applyThread(v, data, older = false) {
       if (idx >= 0) {
         const prevMeta = session.threads[idx]
         if (prevMeta.title !== data.thread.title || prevMeta.status !== data.thread.status ||
+            prevMeta.unread !== data.thread.unread ||
             prevMeta.updatedAt !== data.thread.updatedAt) {
           session.threads[idx] = { ...prevMeta, ...data.thread }
           renderList()

@@ -93,7 +93,11 @@ li:before{counter-increment:seq;content:counter(seq);display:grid;place-items:ce
 }
 .remove{color:var(--muted);border:1px solid var(--line);flex:none;padding:6px 11px}
 .remove:hover{color:var(--red)}
-#requests:not(:empty)~.connect,#requests:not(:empty)~#tip{display:none}
+#health{margin:12px 3px 16px;font-size:13px;color:var(--muted)}
+#health:empty{display:none}
+#health.off{color:var(--warn)}
+#phone-url{font-size:13px;overflow-wrap:anywhere;margin:12px 3px;color:var(--green)}
+#requests:not(:empty)~.connect,#requests:not(:empty)~#tip,#requests:not(:empty)~#detail{display:none}
 .request{padding:20px 22px;margin-top:12px;border-color:var(--green)}
 .request .device{padding:0}
 .request .badge{color:var(--green);background:var(--wash)}

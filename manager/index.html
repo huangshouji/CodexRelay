@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="relay-version" content="1.12.2">
+<meta name="relay-version" content="1.13.0">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>配对管理 · CodexRelay</title>
@@ -45,21 +45,23 @@
     </section>
     <div class="progress" aria-hidden="true"></div>
   </section>
+  <p id="health" role="status">正在检查 Tailscale…</p>
   <div id="error" role="alert" hidden></div>
   <section id="requests" aria-label="待确认的请求" aria-live="polite"></section>
-  <section class="panel connect" id="connect">
+  <section class="panel connect" id="connect" hidden>
     <div class="qr"><img width="182" height="182" src="/address.png" alt="用 iPhone 相机扫描，打开 Relay 私网网址"></div>
     <div class="instructions">
       <h2>配对 iPhone</h2>
       <ol>
-        <li>开启 iPhone 的 Tailscale，用相机扫码。</li>
+        <li>在已登记的 iPhone 上连接 Tailscale，再用相机扫码。</li>
         <li>在手机上轻点「请求配对」。</li>
         <li>核对两端的数字，在这里允许配对。</li>
       </ol>
       <button id="copy" disabled><svg class="icon"><use href="#copy-icon"/></svg><span>复制手机网址</span></button>
     </div>
   </section>
-  <p id="tip">想从主屏幕打开？先在 Safari 中选择「添加到主屏幕」，再从图标打开并请求配对。</p>
+  <div id="detail" hidden><div id="phone-url"></div></div>
+  <p id="tip" hidden>想从主屏幕打开？先在 Safari 中选择「添加到主屏幕」，再从图标打开并请求配对。</p>
   <section>
     <div class="heading">
       <h2>已配对设备</h2><span id="count">0</span>

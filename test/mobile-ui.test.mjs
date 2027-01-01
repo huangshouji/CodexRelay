@@ -39,6 +39,7 @@ function createStubDom() {
         contains: c => classes.has(c)
       },
       setAttribute: (k, v) => attrs.set(k, String(v)),
+      removeAttribute: k => attrs.delete(k),
       getAttribute: k => attrs.get(k) ?? null,
       addEventListener() {},
       removeEventListener() {},
@@ -113,7 +114,15 @@ function loadApp(setup) {
   }
   setup?.(context)
   const source = setup ? script.replace(/\nboot\(\)\s*$/,'\ncurrent = { id:"demo", ready:true, directReady:true, draftKey:"draft", path:"threads/demo" }') : script
-  runInNewContext(source + '\n;globalThis.__test = { boot, message, richText, safeHref, showFilter, projectKey, buildGroups, formatTime, isPinned, questionCard, answerReceipt, cancelVoice, chat:text=>submitMessage(current,"send",{text,requestId:"one"}) }', context)
+  runInNewContext(source + `
+    globalThis.__test = { boot, message, richText, safeHref, showFilter, projectKey, buildGroups, formatTime,
+      isPinned, questionCard, answerReceipt, cancelVoice, chat:text=>submitMessage(current,"send",{text,requestId:"one"}),
+      scheduleRead, showView(view,threads) {
+        current = view
+        session = {threads,collapsed:new Set(),expandedProjects:new Set(),rows:new Map(),sections:new Map(),outbox:new Map()}
+        renderList()
+      }
+    }`, context)
   return { ...context.__test, get }
 }
 
@@ -143,6 +152,131 @@ test('public/index.html complies with strict CSP and provides every DOM ID refer
   const referencedIds = [...new Set([...script.matchAll(/\$\('([^']+)'\)/g)].map(m => m[1]))]
   const missing = referencedIds.filter(id => !htmlIds.has(id))
   assert.deepEqual(missing, [], 'Missing IDs in index.html: ' + missing.join(', '))
+})
+
+test('unread filter and acknowledgement follow visible latest messages, excluding passive views and stale revisions',async () => {
+  let doc, tick
+  const requests = []
+  const {get,showView,scheduleRead} = loadApp(ctx => {
+    doc = ctx.document
+    ctx.setTimeout = (fn,ms) => { if (ms===500) tick = fn }
+    ctx.fetch = async (url,req) => {
+      requests.push([url,JSON.parse(req.body)])
+      return {ok:true,status:200,json:async()=>({unread:false})}
+    }
+  })
+  const row = {id:'demo',title:'First',unread:true,readRevision:'r2',cwd:'/test',updatedAt:1}
+  const view = {id:row.id,path:'threads/demo',thread:{...row,readRevision:'r1'},ready:true,rows:new Map([['1',{}]])}
+  showView(view,[row,{...row,id:'second',title:'Second',unread:false}])
+  const filter = get('unread-filter')
+  assert.equal(filter.textContent,'未读 1')
+  assert.equal(get('count').textContent,2)
+  filter.onclick()
+  assert.equal(get('count').textContent,1)
+  assert.equal(filter.getAttribute('aria-pressed'),'true')
+  Object.assign(get('log'),{scrollHeight:1000,clientHeight:500,scrollTop:0})
+  scheduleRead(view)
+  get('log').scrollTop = 500
+  view.passive = true
+  scheduleRead(view)
+  view.passive = false
+  doc.querySelector = () => ({open:true})
+  scheduleRead(view)
+  assert.equal(tick,undefined)
+  doc.querySelector = () => null
+  scheduleRead(view)
+  doc.hidden = true
+  await tick()
+  doc.hidden = false
+  scheduleRead(view)
+  view.thread.readRevision = 'r2'
+  await tick()
+  assert.equal(requests.length,0)
+  scheduleRead(view)
+  await tick()
+  assert.deepEqual(requests,[['/api/threads/demo/read',{revision:'r2'}]])
+  assert.equal(row.unread,false)
+  assert.equal(get('count').textContent,0)
+  filter.onclick()
+  assert.equal(filter.hidden,true)
+  assert.equal(get('count').textContent,2)
+})
+
+test('one tap marks all projects in batches, including collapsed groups, without overwriting a newer revision',async () => {
+  const rows = Array.from({length:52}, (_,i) => ({
+    id:'id'+i, title:'Thread '+i, cwd:'/project'+(i%2), updatedAt:1, unread:true, readRevision:'r'+i
+  }))
+  const batches = []
+  const {get,showView} = loadApp(ctx => {
+    ctx.fetch = async (url,req) => {
+      if (url === '/api/threads') return {ok:true,status:200,json:async()=>({threads:rows})}
+      const {threads} = JSON.parse(req.body)
+      batches.push({url,threads})
+      if (batches.length === 1) {
+        rows[0].readRevision = 'arrived-during-request'
+        rows[51].readRevision = 'before-next-batch'
+      }
+      const read = threads.map(t=>t.id).filter(id=>id!=='id51')
+      return {ok:true,status:200,json:async()=>({read,skipped:threads.length-read.length,failed:0})}
+    }
+  })
+  showView(null,rows)
+  const action = get('read-all')
+  assert.equal(action.hidden,false)
+  const first = action.onclick()
+  assert.equal(action.disabled,true)
+  await action.onclick()
+  await first
+  assert.equal(action.disabled,false)
+  assert.deepEqual(batches.map(b=>[b.url,b.threads.length]),[['/api/threads/read-all',50],['/api/threads/read-all',2]])
+  assert.deepEqual(batches[1].threads[1],{id:'id51',revision:'r51'})
+  assert.deepEqual(rows.filter(t=>t.unread).map(t=>t.id),['id0','id51'])
+  assert.equal(get('unread-filter').textContent,'未读 2')
+  assert.match(get('toast').textContent,/跳过/)
+})
+
+test('read-all explains its global scope during search and clears the unread filter after success',async () => {
+  const rows = ['alpha','beta'].map(id=>({id,title:id,cwd:'/demo',unread:true,readRevision:id+'-1',updatedAt:1}))
+  const calls = []
+  const {get,showView} = loadApp(ctx => {
+    ctx.fetch = async (url,req) => {
+      if (url === '/api/threads') return {ok:true,status:200,json:async()=>({threads:rows})}
+      calls.push(JSON.parse(req.body))
+      return {ok:true,status:200,json:async()=>({read:['alpha','beta'],skipped:0,failed:0})}
+    }
+  })
+  showView(null,rows)
+  get('query').value='alpha'
+  get('unread-filter').onclick()
+  const action = get('read-all')
+  const cancelled = action.onclick()
+  assert.match(get('confirm-message').textContent,/筛选范围外/)
+  get('confirm-cancel').onclick()
+  await cancelled
+  assert.equal(calls.length,0)
+  const confirmed = action.onclick()
+  get('confirm-ok').onclick()
+  await confirmed
+  assert.equal(calls[0].threads.length,2)
+  assert.equal(action.hidden,true)
+  assert.equal(get('unread-tools').hidden,true)
+  assert.equal(get('unread-filter').getAttribute('aria-pressed'),'false')
+  assert.equal(get('query').value,'alpha')
+  assert.match(get('toast').textContent,/2 个会话/)
+})
+
+test('interrupted read-all never clears local unread flags or retries the write automatically',async () => {
+  let writes = 0
+  const {get,showView} = loadApp(ctx => {
+    ctx.fetch = async url => { if(url.endsWith('/read-all')) writes++; throw Error('offline') }
+  })
+  const row = {id:'a',title:'A',cwd:'/demo',unread:true,readRevision:'rev',updatedAt:1}
+  showView(null,[row])
+  await get('read-all').onclick()
+  assert.equal(writes,1)
+  assert.equal(get('read-all').disabled,false)
+  assert.equal(row.unread,true)
+  assert.match(get('toast').textContent,/刷新后重试/)
 })
 
 async function homeBoot({standalone, saved, claim, pending, linked = false, blocked = false}) {
@@ -578,6 +712,84 @@ test('richText renders local Markdown images as image buttons and local files as
   assert.equal(findAll(tree, n => n.className === 'file-chip').length, 1)
   assert.equal(findAll(tree, n => n.className === 'media-missing').length, 1)
   assert.equal(findAll(tree, n => n.tag === 'a').length, 0)
+})
+
+test('HTML cards and inline links send source only to the current sandbox and keep it alive in source view', async () => {
+  const text = '<style>h1{color:red}</style><h1>报告</h1><script>demo()</script>'
+  const media = {'report.HTM': { id:'abc', kind:'file', name:'report.HTM', previewable:true }}
+  const requests = [], sent = []
+  let listener
+  const {richText, get} = loadApp(ctx => {
+    ctx.fetch = async url => {
+      requests.push(url)
+      return {ok:true, blob:async () => new Blob([text])}
+    }
+    ctx.window.addEventListener = (name, fn) => { if (name === 'message') listener = fn }
+    ctx.window.removeEventListener = (name, fn) => { if (name === 'message' && listener === fn) listener = null }
+  })
+  const tree = richText('[报告](report.HTM)\n\n查看 [报告](report.HTM)。', {threadId:'demo', media})
+  const dialog = get('file-viewer'), page = get('viewer-page'), source = get('viewer-content')
+  const port = {postMessage: value => sent.push(value), close() {}}
+  for (const className of ['file-open', 'file-chip']) {
+    findAll(tree, n => n.className === className)[0].onclick()
+    await new Promise(resolve => setImmediate(resolve))
+    assert.equal(dialog.open, true)
+    const frame = page.children[0]
+    assert.equal(frame.tag, 'iframe')
+    assert.equal(frame.src, '/html-preview')
+    assert.equal(frame.getAttribute('sandbox'), 'allow-scripts')
+    frame.contentWindow = {}
+    const event = {data:'relay:html-preview', source:frame.contentWindow, origin:'null', ports:[port]}
+    listener({...event, source:{}})
+    listener({...event, origin:'https://example.com'})
+    listener({...event, ports:[]})
+    assert.deepEqual(sent, [])
+    listener(event)
+    assert.equal(listener, null)
+    assert.deepEqual(sent.splice(0), [text])
+    assert.equal(page.hidden, false)
+    assert.equal(source.hidden, true)
+    get('viewer-toggle').onclick()
+    assert.equal(source.hidden, false)
+    assert.equal(source.textContent, text)
+    assert.equal(page.hidden, true)
+    get('viewer-toggle').onclick()
+    assert.equal(page.children[0], frame)
+    assert.equal(page.hidden, false)
+    dialog.close()
+    dialog.onclose()
+    assert.equal(page.children.length, 0)
+    assert.equal(source.textContent, '')
+  }
+  assert.deepEqual(requests, Array(2).fill('/api/threads/demo/media/abc?preview=1'))
+})
+
+test('closing a pending HTML preview cannot replace a later plain text preview', async () => {
+  const media = {
+    'a.html': {id:'a', kind:'file', name:'a.html', previewable:true},
+    'b.txt': {id:'b', kind:'file', name:'b.txt', previewable:true}
+  }
+  let finish, signal
+  const response = text => ({ok:true, blob:async () => new Blob([text])})
+  const {richText, get} = loadApp(ctx => {
+    ctx.fetch = (url, opts) => {
+      if (url.includes('/media/b?')) return response('<b>原文</b>')
+      signal = opts.signal
+      return new Promise(resolve => { finish = () => resolve(response('stale')) })
+    }
+  })
+  const tree = richText('[甲](a.html)\n[乙](b.txt)', {threadId:'demo', media})
+  const [a, b] = findAll(tree, n => n.className === 'file-open')
+  const first = a.onclick()
+  get('file-viewer').close()
+  get('file-viewer').onclose()
+  assert.ok(signal.aborted)
+  await b.onclick()
+  finish()
+  await first
+  assert.equal(get('viewer-content').textContent, '<b>原文</b>')
+  assert.equal(get('viewer-toggle').hidden, true)
+  assert.equal(get('viewer-page').children.length, 0)
 })
 
 test('annotation bubbles collapse long selections and copy all quotes, comments and extra text as plain text',async()=>{

@@ -38,6 +38,8 @@ shasum -a 256 -c SHA256SUMS
 
 **如果检查显示 0 台 iOS 设备**，先让 iPhone 加入对应私网，再运行检查。仅在 Mac 安装 Tailscale 无法登记手机。检查过程不会修改服务、配对或转发。
 
+首次安装默认开启登录自启动。只想手动启动时，在终端运行 `node install.mjs --no-autostart`，本次安装后仍会启动服务。以后手动更新会沿用已有的登录设置。
+
 能看到手机入口后，打开 Codex 侧栏的「配对管理」或 [Mac 本机管理页](http://127.0.0.1:17592/)，按[首次配对](../README.md#首次配对)扫码并核对 6 位数字。
 
 ### 备用配对码
@@ -51,15 +53,31 @@ shasum -a 256 -c SHA256SUMS
 - **接力与设备**　[手机使用指南](../README.md#手机上怎么用)介绍消息、题卡、语音和附件。[管理设备](../README.md#管理设备)说明如何调整授权，或只解除某一台设备。
 - **检查服务**　双击 `状态.command`。需要排查启动失败时，在本机查看 `~/Library/Application Support/CodexRelay/errors.log`，不要公开完整日志。
 - **撤销所有授权**　双击 `撤销配对.command`，或在解压根目录执行 `node control.mjs revoke`。现有登录和未用配对码会失效，不会取消已提交的任务。
-- **登录启动**　安装脚本使用当前用户的 `~/Library/LaunchAgents/local.codex.relay.plist`。运行副本、授权和配置在 `~/Library/Application Support/CodexRelay/`。安装后可移动源码目录，建议保留原安装包以便恢复或卸载。
+
+| 解压目录下的快捷命令 | 终端命令 | 操作 |
+| --- | --- | --- |
+| `启动.command` / `停止.command` | `node control.mjs start` / `node control.mjs stop` | 立即启停服务，登录设置保持不变。 |
+| `开启自启.command` / `关闭自启.command` | `node control.mjs autostart on` / `node control.mjs autostart off` | 决定下次登录时是否启动，当前服务保持原状。 |
+| `状态.command` | `node control.mjs status` | 查看登录设置、运行状态、管理页和手机入口。只查自启可用 `node control.mjs autostart status`。 |
+| `登记手机.command` | `node control.mjs devices` | 选择要保留的全部设备，输入 `ON` 确认登记并启用入口。 |
+| `暂停手机入口.command` | `node control.mjs pause` | 输入 `OFF` 移除手机登记和 Relay 专用转发，保留浏览器授权和本机管理页。恢复时重新登记。 |
+
+如果通过一键升级获得新版，旧解压目录里可能没有这些快捷命令。可下载新版解压使用，或在「终端」进入运行目录，使用下列命令。把最后一行的 `devices` 换成上表中的其他操作即可。
+
+```sh
+cd "$HOME/Library/Application Support/CodexRelay/app"
+./node control.mjs devices
+```
+
+登录项启用时保存在 `~/Library/LaunchAgents/local.codex.relay.plist`，关闭时移至 `~/Library/Application Support/CodexRelay/`。服务每隔约 10 秒核对 Tailscale 账号、设备、实时地址和 HTTPS 转发。没有已登记的在线 iPhone 时，管理页会隐藏二维码和复制入口。网络恢复后会自动复查。
 
 ## 手动更新与换机
 
-从 v1.5.0 起，优先在电脑「配对管理」中[检查更新并一键升级](../README.md#更新与维护)。从 v1.4.0 或早期版本升级、换 iPhone、重新登记设备或更改工具路径时，可按下面的流程重新安装。
+**换机或重新登记**　先在管理页撤销旧手机的浏览器授权。让新 iPhone 连接同一 Tailscale 账号，双击 `登记手机.command`，核对设备名和地址。用逗号或空格输入所有要保留的设备序号，再输入 `ON`。未选中的手机将失去访问权限。新浏览器仍要扫码配对。登记和暂停会重启运行中的服务，原来停止的服务会保持停止。
 
-1. 换机前在电脑管理页解除旧浏览器的配对。让新 iPhone 连接 Tailscale，在 Mac 执行 `tailscale status` 核对身份。
-2. 下载并校验正式版，解压到新目录。等正在处理的任务完成后，依次运行环境检查、安装和状态检查。不要先执行卸载。
-3. 查看登记数量，使用新手机扫码配对。原有有效授权在同一 Tailscale 账号、Mac 域名和设备身份下可继续使用。切换账号或域名会清除旧的配对状态。重启服务时，待确认请求和未用备用码会失效。
+**一键升级**　从 v1.5.0 起可在电脑「配对管理」中[检查更新并一键升级](../README.md#更新与维护)。请先处理待确认的配对请求，等手机任务完成再操作。新版升级器切换前会再次核对服务进程、配对和任务。重启后会检查管理页、脚本和先前在线的私网转发，失败时尝试恢复原版本。
+
+**手动更新**　校验安装包并解压到新目录，依次运行环境检查、安装和状态检查。不要先卸载。安装器在 `~/Library/Application Support/CodexRelay/previous-*` 备份旧程序、配置和登录项，失败时尝试恢复。授权文件单独保留，未用备用码在重启后失效。更新保留登记范围、入口暂停状态和登录设置。Mac 设备身份、Tailscale 账号或域名变化时，安装会停止并保留原配置，请先核对并恢复原身份。
 
 ## 安装问题
 
@@ -70,7 +88,7 @@ shasum -a 256 -c SHA256SUMS
 | 终端找不到 `tailscale` | 使用 [Mac 命令行集成](tailscale.md#macos) 或通过 `RELAY_TAILSCALE` 指定可执行文件的绝对路径。 |
 | 检查提示端口冲突或私网异常 | 保留原有转发，参见 [Tailscale 按症状排查](tailscale.md#按症状排查)。 |
 | 侧栏暂时未出现 | 先用本机浏览器进入管理页。等工作结束再退出并重新打开桌面端。 |
-| 管理页打不开 | 检查使用的是同一 macOS 用户，确认 `状态.command` 正常且浏览器直连 `127.0.0.1`。若服务未启动，重新运行安装。 |
+| 管理页打不开 | 检查使用的是同一 macOS 用户，确认 `状态.command` 正常且浏览器直连 `127.0.0.1`。若服务未启动，双击 `启动.command`。 |
 
 ## 卸载
 

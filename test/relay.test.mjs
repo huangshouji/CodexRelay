@@ -252,11 +252,64 @@ test('ambiguous lost response never re-enqueues and can be reconciled by origina
   assert.equal(calls.filter(([m])=>m==='thread/queue/add').length,1)
 })
 
-async function serveFixture(t) {
+test('legacy turns recover only additional user messages in original order on every page', async t => {
+  const { threads, rpc } = fixture(t)
+  const input = (id, text) => ({ type:'userMessage', id, content:[{type:'text', text}] })
+  const first = input('a','first')
+  const last = entry('agentMessage','z','answer')
+  const full = [first, entry('agentMessage','b','intermediate'), input('c','follow-up'),
+    entry('commandExecution','d','private'), {...input('e','hidden'), moderation:{display:{mode:'hide'}}}, last]
+  const reads = []
+  const call = rpc.call
+  let legacy = true
+  rpc.call = async (method, params) => {
+    if (method === 'thread/list') return {data:[legacy ? {...thread, historyMode:'legacy'} : thread]}
+    if (method === 'thread/items/list') {
+      assert.equal(legacy,false)
+      throw Object.assign(new Error('unsupported'), {rpcCode:-32601})
+    }
+    if (method === 'thread/turns/list') {
+      reads.push([params.itemsView, params.cursor, params.limit])
+      assert.equal(params.deferImages,true)
+      const items = params.itemsView === 'summary' ? [first,last] : full
+      return {data:[{id:'turn',status:'completed',items}],nextCursor:'older'}
+    }
+    return call(method,params)
+  }
+  for (const cursor of [undefined,'older',undefined]) {
+    const result = await threads.detail(threadId,cursor)
+    assert.deepEqual(result.messages.map(m=>m.text), ['first','follow-up','［此内容不可显示］','answer'])
+    assert.deepEqual(reads.splice(0), [['summary',cursor,legacy?5:20],['full',cursor,legacy?5:20]])
+    if (cursor) legacy = false
+  }
+})
+
+test('native read state follows eligible rows on each page, older Codex versions need no extra RPC', async t => {
+  const { threads, rpc } = fixture(t)
+  const old = (await threads.list()).threads[0]
+  assert.equal(old.unread,undefined)
+  assert.ok(!('readRevision' in old))
+  const id = randomUUID(), missing = randomUUID(), invalid = randomUUID()
+  const call = rpc.call
+  rpc.call = async (method, params) => {
+    if (method !== 'thread/list') return call(method,params)
+    assert.equal(params.currentAccountOnly,true)
+    return params.cursor ? {data:[{...thread,id},{...thread,id:missing},{...thread,id:invalid}],readStates:{
+      [id]:{firstUnread:null,revision:'r2'}, [missing]:{firstUnread:{}}, [invalid]:{firstUnread:{},revision:'x'.repeat(513)}
+    }} :
+      {data:[thread],readStates:{[threadId]:{firstUnread:{type:'threadStart'},revision:'r1'}},nextCursor:'more'}
+  }
+  const {threads: rows} = await threads.list()
+  assert.deepEqual(rows.map(row => row.unread),[true,false,true,true])
+  assert.equal(rows[0].readRevision,'r1')
+  assert.ok(rows.slice(1).every(row => !('readRevision' in row)))
+})
+
+async function serveFixture(t, options) {
   const {threads,state,rpc}=fixture(t)
   const config={ name:'demo',host:'mac.demo.ts.net:7449', login:'user@test',
     devices:[{id:'phone',ips:['100.76.0.1']},{id:'mac',ips:['100.76.0.2']}] }
-  const server=webServer(config,state,threads)
+  const server=webServer(config,state,threads,options)
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(()=>server.close())
@@ -274,6 +327,153 @@ async function serveFixture(t) {
   })
   return {api,state,threads,rpc}
 }
+
+test('a single read requires a paired device and the current native revision', async t => {
+  const {api,state,rpc} = await serveFixture(t)
+  const auth = {authorization:'Bearer '+state.pair(state.newPin(),'phone')}
+  const path = '/api/threads/' + threadId
+  const seen = []
+  let native = {firstUnread:{type:'turn',turnId:'t'},revision:'r1'}
+  const call = rpc.call
+  rpc.call = async (method, params) => {
+    if (method === 'thread/list') {
+      assert.equal(params.currentAccountOnly,true)
+      return {data:[thread],readStates:{[threadId]:native}}
+    }
+    if (method === 'thread/readState/update') {
+      seen.push(params)
+      if (params.expectedRevision === 'r2') throw Object.assign(new Error('changed'),{rpcCode:-32600})
+      native = {firstUnread:null,revision:'r4'}
+      return {readState:native}
+    }
+    return call(method,params)
+  }
+  const read = (body,headers=auth) => api(path+'/read',body,headers)
+  const detail = async (suffix='') => JSON.parse((await api(path+suffix,null,auth)).body).thread
+  const {unread,readRevision:revision} = await detail()
+  assert.equal(unread,true)
+  assert.equal(revision,'r1')
+  assert.equal((await detail('?cursor=older')).readRevision,undefined)
+  assert.equal((await read({revision},{})).code,401)
+  assert.equal((await read({revision,operation:'unread'})).code,400)
+  assert.equal((await read({revision:''})).code,400)
+  assert.equal((await api('/api/threads/'+randomUUID()+'/read',{revision},auth)).code,404)
+  native.revision = 'r2'
+  assert.equal((await read({revision})).code,409)
+  assert.equal(seen.length,0)
+  assert.equal((await read({revision:'r2'})).code,409)
+  native.revision = 'r3'
+  assert.deepEqual(JSON.parse((await read({revision:'r3'})).body),{unread:false})
+  assert.deepEqual(seen.at(-1),{threadId,operation:{type:'read'},expectedRevision:'r3'})
+  assert.equal((await detail()).unread,false)
+  assert.equal((await detail()).readRevision,undefined)
+})
+
+test('read-all validates the complete same-origin, device-bound request before any RPC', async t => {
+  const {api,state,rpc} = await serveFixture(t)
+  const auth = {authorization:'Bearer '+state.pair(state.newPin(),'phone')}
+  const path = '/api/threads/read-all'
+  const item = {id:threadId,revision:'r1'}
+  const valid = {threads:[item]}
+  const calls = []
+  rpc.call = async method => {
+    calls.push(method)
+    return {data:[thread]} // Older CLI, no native read state.
+  }
+  assert.equal((await api(path,valid)).code,401)
+  assert.equal((await api(path,valid,{...auth,'x-forwarded-for':'100.76.0.2'})).code,401)
+  assert.equal((await api(path,valid,{...auth,origin:'https://other.example'})).code,403)
+  assert.equal((await api(path,valid,{...auth,'x-relay':'no'})).code,403)
+  assert.equal((await api(path,null,auth)).code,404)
+  for (const body of [{},{threads:[]},{threads:item},{...valid,operation:'unread'},
+    {threads:Array.from({length:51},()=>({id:randomUUID(),revision:'r'}))}])
+    assert.equal((await api(path,body,auth)).code,400)
+  const id = randomUUID()
+  for (const bad of [null,{},item,{...item,revision:'r2'},{...item,id:threadId.toUpperCase()},
+    {id:'invalid',revision:'r'},{id:[id],revision:'r'},{id,revision:1},{id,revision:''},
+    {id,revision:'x'.repeat(513)},{id,revision:'r',operation:'unread'}])
+    assert.equal((await api(path,{threads:[item,bad]},auth)).code,400)
+  assert.deepEqual(calls,[])
+  assert.deepEqual(JSON.parse((await api(path,valid,auth)).body),{read:[],skipped:1,failed:0})
+  assert.deepEqual(calls,['thread/list'])
+})
+
+test('read-all rechecks paginated membership, preserves changed revisions and reports partial success', async t => {
+  const {api,state,rpc,threads} = await serveFixture(t)
+  const auth = {authorization:'Bearer '+state.pair(state.newPin(),'phone')}
+  const ids = Array.from({length:13},()=>randomUUID())
+  const [ok,already,stale,conflict,failed,,child,attached,ephemeral,archived,other,changed,last] = ids
+  const entries = ids.map(id=>({id,revision:'r1'}))
+  const readStates = Object.fromEntries(ids.map(id=>[id,{firstUnread:{},revision:'r1'}]))
+  readStates[already] = {firstUnread:null,revision:'r2'}
+  readStates[stale].revision = 'r2'
+  const row = (id,extra) => ({...thread,id,...extra})
+  const queries = [], writes = [], notifications = []
+  threads.onChange(ids => notifications.push(ids))
+  rpc.call = async (method, params) => {
+    if (method === 'thread/list') {
+      queries.push(params)
+      // The missing ID has a state but no visible row. An unrelated thread
+      // and several ineligible rows must never become write targets.
+      if (!params.cursor) return {readStates,nextCursor:'more',data:[
+        row(ok),row(already),row(stale),row(conflict),row(failed),row(child,{parentThreadId:ok}),
+        row(attached,{attachedToThreadId:ok}),row(ephemeral,{ephemeral:true}),thread
+      ]}
+      return {readStates,data:[row(archived,{archived:true}),row(other,{source:'exec'}),row(changed),row(last)]}
+    }
+    writes.push([method, params])
+    if (params.threadId === conflict) throw Object.assign(new Error('conflict'),{rpcCode:-32600})
+    if (params.threadId === failed) throw new Error('private failure')
+    if (params.threadId === changed) return {readState:{firstUnread:{},revision:'r2'}}
+    return {readState:{firstUnread:null}}
+  }
+  const result = await api('/api/threads/read-all',{threads:entries},auth)
+  assert.equal(result.code,200)
+  assert.deepEqual(JSON.parse(result.body),{read:[ok,already,last],skipped:9,failed:1})
+  assert.deepEqual(queries.map(q=>q.cursor),[undefined,'more'])
+  for (const query of queries) {
+    assert.deepEqual(query.includedThreadIds,ids)
+    assert.equal(query.archived,false)
+    assert.equal(query.currentAccountOnly,true)
+  }
+  assert.deepEqual(writes,[ok,conflict,failed,changed,last].map(threadId=>[
+    'thread/readState/update',{threadId,operation:{type:'read'},expectedRevision:'r1'}
+  ]))
+  assert.deepEqual(notifications,[[ok,last]])
+})
+
+test('read-all bounds simultaneous writes across clients and coalesces 50 updates', async t => {
+  const {threads,rpc} = fixture(t)
+  const entries = Array.from({length:50},()=>({id:randomUUID(),revision:'r'}))
+  const ids = entries.map(e=>e.id)
+  let active = 0, peak = 0, notifications = 0
+  threads.onChange(()=>notifications++)
+  rpc.call = async method => {
+    if (method === 'thread/list') return {data:ids.map(id=>({...thread,id})),
+      readStates:Object.fromEntries(ids.map(id=>[id,{firstUnread:{},revision:'r'}]))}
+    active++
+    peak = Math.max(active,peak)
+    await new Promise(resolve=>setImmediate(resolve))
+    active--
+    return {readState:{firstUnread:null}}
+  }
+  const pending = threads.markAllRead(entries)
+  await assert.rejects(threads.markAllRead(entries),{status:429})
+  assert.deepEqual(await pending,{read:ids,skipped:0,failed:0})
+  assert.ok(peak > 0 && peak <= 4)
+  assert.equal(notifications,1)
+  rpc.call = async () => { throw new Error('offline') }
+  assert.deepEqual(await threads.markAllRead(entries),{read:[],skipped:0,failed:50})
+  assert.equal(notifications,1)
+})
+
+test('version switch blocks new pairing and submissions while browsing remains available', async t => {
+  const {api,state} = await serveFixture(t,{maintenance:()=>true})
+  const auth = {authorization:'Bearer '+state.pair(state.newPin(),'phone')}
+  for (const suffix of ['pair','pair/request','threads/'+threadId+'/send','threads/'+threadId+'/answer'])
+    assert.equal((await api('/api/'+suffix,{},auth)).code,503)
+  assert.equal((await api('/api/threads',null,auth)).code,200)
+})
 
 test('Home Screen cookie is scoped, short-lived and usable only on the same phone for a single claim',async t=>{
   const {api,state}=await serveFixture(t)
@@ -357,7 +557,17 @@ test('Serve headers, origin, identity, pairing, method and API boundaries', asyn
 })
 
 test('SSE /api/events enforces auth, pushes updates immediately, revokes live streams, and caps connections', async t => {
-  const {threads,state}=fixture(t)
+  const {threads,state,rpc}=fixture(t)
+  const call=rpc.call
+  let native={firstUnread:{},revision:'r1'}
+  rpc.call=async (method,params)=>{
+    if (method==='thread/list') return {data:[thread],readStates:{[threadId]:native}}
+    if (method==='thread/readState/update') {
+      native={firstUnread:null,revision:'r2'}
+      return {readState:native}
+    }
+    return call(method,params)
+  }
   const config={ name:'demo',host:'mac.demo.ts.net:7449', login:'user@test',
     devices:[{id:'phone',ips:['100.76.0.1']},{id:'mac',ips:['100.76.0.2']}] }
   const server=webServer(config,state,threads,{sse:{activeIntervalMs:5000,idleIntervalMs:5000,listIntervalMs:5000,heartbeatMs:5000,maxPerDevice:2,maxTotal:3}})
@@ -423,7 +633,7 @@ test('SSE /api/events enforces auth, pushes updates immediately, revokes live st
   t.after(()=>s1.close())
   assert.equal(s1.res.statusCode,200)
   assert.match(s1.res.headers['content-type'],/text\/event-stream/)
-  assert.equal((await s1.waitFor(e=>e.name==='threads')).data.threads.length,1)
+  assert.equal((await s1.waitFor(e=>e.name==='threads')).data.threads[0].readRevision,'r1')
   assert.equal((await s1.waitFor(e=>e.name==='thread')).data.thread.id,threadId)
   const s2=await openStream('/api/events',auth)
   t.after(()=>s2.close())
@@ -442,6 +652,9 @@ test('SSE /api/events enforces auth, pushes updates immediately, revokes live st
   assert.equal(sendRes,200)
   const updated=await s1.waitFor(e=>e.name==='thread'&&e.data.queued.length===1,1500)
   assert.equal(updated.data.queued.length,1)
+  await threads.markAllRead([{id:threadId,revision:'r1'}])
+  await s1.waitFor(e=>e.name==='thread'&&e.data.thread.unread===false,1500)
+  await s2.waitFor(e=>e.name==='threads'&&e.data.threads[0].unread===false,1500)
   state.revoke()
   await s1.waitFor(e=>e.name==='unauthorized',1500)
   await s2.waitFor(e=>e.name==='unauthorized',1500)
@@ -482,6 +695,50 @@ test('threads.list maps threads to canonical project/list projects and native pi
   assert.equal(byId.get(idFree).projectId, null)
   assert.equal(byId.get(idFree).project, '')
   assert.equal(byId.get(idFree).pinned, false)
+})
+
+test('HTML preview shell is device-gated and only the shell permits sandboxed inline scripts', async t => {
+  const { api } = await serveFixture(t)
+  const path = '/html-preview'
+  assert.equal((await api(path, null, { 'x-forwarded-for': '100.76.0.99' })).code, 403)
+  assert.equal((await api(path, null, { 'tailscale-user-login': 'other' })).code, 403)
+  const shell = await api(path)
+  assert.equal(shell.code, 200)
+  assert.ok(shell.body.trim())
+  assert.match(shell.headers['content-type'], /^text\/html(?:;|$)/)
+  assert.equal(shell.headers['x-frame-options'], 'SAMEORIGIN')
+  const directives = shell.headers['content-security-policy'].split(/;\s*/)
+  for (const rule of ["sandbox allow-scripts", "frame-ancestors 'self'", "default-src 'none'",
+    "script-src 'unsafe-inline'", "style-src 'unsafe-inline'"]) {
+    assert.ok(directives.includes(rule), rule)
+  }
+  assert.equal((await api(path + '?html=private-report&file=demo.html')).body, shell.body)
+
+  const home = await api('/')
+  assert.equal(home.code, 200)
+  assert.equal(home.headers['x-frame-options'], 'DENY')
+  const policy = home.headers['content-security-policy']
+  assert.match(policy, /frame-ancestors 'none'/)
+  assert.match(policy, /script-src 'self'/)
+  assert.match(policy, /style-src 'self'/)
+  assert.doesNotMatch(policy, /'unsafe-inline'/)
+})
+
+test('HTML and ordinary text preview limits apply at registration and again when reading', async t => {
+  const { threads, dir } = fixture(t)
+  const htmlLimit = 5 * 1024 * 1024
+  const cases = [['report.HtMl', htmlLimit], ['page.HTM', htmlLimit], ['notes.txt', 256 * 1024]]
+  for (const [name, limit] of cases) {
+    const path = join(dir, name)
+    writeFileSync(path, Buffer.alloc(limit, 'a'))
+    const file = threads.registerLocalFile(threadId, name, dir)
+    assert.equal(file.previewable, true, name)
+    const read = () => threads.readMedia(threadId, file.id, { preview: true })
+    assert.equal((await read()).buffer.length, limit)
+    writeFileSync(path, 'b', { flag: 'a' })
+    await assert.rejects(read(), { status: 400 }, name)
+    assert.equal(threads.registerLocalFile(threadId, name, dir).previewable, undefined, name)
+  }
 })
 
 test('thread media endpoint serves scoped images and files while blocking sensitive or cross-thread access', async t => {
@@ -577,14 +834,17 @@ test('thread media endpoint serves scoped images and files while blocking sensit
   assert.match(imgResp.headers['content-disposition'], /^inline;/)
   assert.deepEqual(imgResp.body, pngBytes)
   // HTML preview served strictly as text/plain, download as octet-stream attachment
-  const previewResp = await get('/api/threads/' + tid + '/media/' + htmlMeta.id + '?preview=1', auth)
+  const htmlUrl = '/api/threads/' + tid + '/media/' + htmlMeta.id
+  assert.equal((await get(htmlUrl + '?preview=1', headers)).code, 401)
+  const previewResp = await get(htmlUrl + '?preview=1', auth)
   assert.equal(previewResp.code, 200)
   assert.equal(previewResp.headers['content-type'], 'text/plain; charset=utf-8')
   assert.equal(previewResp.body.toString('utf8'), '<h1>Hello</h1>')
-  const dlResp = await get('/api/threads/' + tid + '/media/' + htmlMeta.id, auth)
+  const dlResp = await get(htmlUrl, auth)
   assert.equal(dlResp.code, 200)
   assert.equal(dlResp.headers['content-type'], 'application/octet-stream')
   assert.match(dlResp.headers['content-disposition'], /^attachment;/)
+  assert.deepEqual(dlResp.body, previewResp.body)
   // Cross-thread & bogus media ID rejected
   assert.equal((await get('/api/threads/' + otherTid + '/media/' + imgMeta.id, auth)).code, 404)
   assert.equal((await get('/api/threads/' + tid + '/media/' + '0'.repeat(24), auth)).code, 404)

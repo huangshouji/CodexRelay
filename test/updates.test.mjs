@@ -1,15 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { setImmediate as tick } from 'node:timers/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { releaseInfo, downloadRelease, latestRelease, newer } from '../lib/releases.mjs'
-import { createUpdater, report } from '../lib/updates.mjs'
-import { activate, unpack } from '../lib/upgrade-worker.mjs'
+import { createUpdater, currentVersion, report } from '../lib/updates.mjs'
+import { activate, serviceChecks, unpack } from '../lib/upgrade-worker.mjs'
 import { managerServer } from '../lib/manager.mjs'
 import { State } from '../lib/state.mjs'
 import { makeHandler } from '../plugins/relay/sidebar.mjs'
@@ -90,7 +90,8 @@ test('the local manager and app bridge enforce update scope and refuse changes d
   const dir=fixture(t), state=new State(dir)
   let launches=0
   const updates=createUpdater({version:'1.5.0',file:join(dir,'result.json'),latest:async()=>releaseInfo(info),start:()=>launches++})
-  const server=managerServer({devices:[{id:'mac'}]},state,{network:async()=>({peers:[]}),verify:async()=>true,updates})
+  const threads={tasks:new Map()}
+  const server=managerServer({devices:[{id:'mac'}]},state,{network:async()=>({peers:[]}),verify:async()=>true,updates,threads})
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
   t.after(()=>server.close())
@@ -116,12 +117,15 @@ test('the local manager and app bridge enforce update scope and refuse changes d
   const ticket=state.requestPair('phone','Safari')
   assert.equal((await api('update/install',{id:'1.10.0'})).status,409)
   state.pairStatus('phone',ticket.key,true)
+  threads.tasks.set('active',{})
+  assert.equal((await api('update/install',{id:'1.10.0'})).status,409)
+  threads.tasks.clear()
   assert.equal((await call('relay_update',{action:'update/install',id:'1.10.0',confirmation}))._meta.relay.update.phase,'downloading')
   assert.equal(launches,1)
 })
 
 test('only app files change and a failed registration or startup restores the old version',async t=>{
-  for(const failure of ['none','plugin','restart']) {
+  for(const failure of ['none','plugin','restart','disk']) {
     const dir=fixture(t),app=join(dir,'app'),next=join(dir,'next'),previous=join(dir,'previous')
     const state=new State(dir)
     const token=state.pair(state.newPin(),'phone')
@@ -130,23 +134,136 @@ test('only app files change and a failed registration or startup restores the ol
       mkdirSync(path)
       writeFileSync(join(path,'version'),version)
     }
-    const steps=[]
-    const change=async ()=>activate({app,next,previous,from:'1.5.0',version:'1.10.0',progress:p=>steps.push(p),
+    const steps=[], reloads=[]
+    const change=async ()=>activate({app,next,previous,from:'1.5.0',version:'1.10.0',progress:p=>{
+      steps.push(p)
+      if (failure==='disk' && p!=='installing') throw Error('ENOSPC')
+    },
+      check:async()=>true,
       plugin:v=>{if (failure==='plugin' && v==='1.10.0') throw Error()},
-      reload:async v=>{if (failure==='restart' && v==='1.10.0') throw Error()}})
+      reload:async (v,online)=>{reloads.push([v,online]);if (failure==='restart' && v==='1.10.0') throw Error()}})
     if(failure==='none') await change()
     else await assert.rejects(change(),/已恢复/)
     assert.equal(readFileSync(join(app,'version'),'utf8'),failure==='none'?'1.10.0':'1.5.0')
     assert.equal(steps.includes('rollback'),failure!=='none')
+    assert.deepEqual(reloads.at(-1),[failure==='none'?'1.10.0':'1.5.0',true])
     assert.equal(readFileSync(join(dir,'config.json'),'utf8'),'unchanged')
     assert.ok(new State(dir).authenticate('Bearer '+token,'phone'))
   }
 })
 
+test('Mac rechecks the live process, pairing requests and phone tasks before touching the app',async t=>{
+  const dir=fixture(t), app=join(dir,'app'), next=join(dir,'next'), previous=join(dir,'previous')
+  mkdirSync(app)
+  mkdirSync(next)
+  const host='test.example.ts.net:7449', url='https://'+host+'/'
+  const from='1.12.0', pid=123
+  const original={pid,version:from,url,requests:0,tasks:0}
+  for (const patch of [{pid:124},{version:'1.11.0'},{requests:1},{tasks:1},{tasks:undefined},{url:'https://other/'}]) {
+    const calls=[]
+    const checks=serviceChecks({host},{
+      request:async()=>{
+        calls.push('manager')
+        return Response.json({pid,address:url,update:{current:from},online:true,requests:[],sessions:[]})
+      },
+      read:async()=>{calls.push('admin');return {...original,...patch}}
+    })
+    await assert.rejects(activate({app,next,previous,version:'1.13.0',from,
+      progress:step=>calls.push(step),check:()=>checks.beforeSwitch(pid,from),
+      plugin:assert.fail,reload:assert.fail}),/变化|配对请求|任务/)
+    assert.deepEqual(calls,['installing','manager','admin'])
+    assert.ok(existsSync(app) && existsSync(next) && !existsSync(previous))
+  }
+})
+
+test('Mac restart checks the manager and requires the previous Tailscale route to recover',async t=>{
+  const dir=fixture(t), config={host:'test.example.ts.net:7449',devices:[{id:'mac'}]}
+  let online=true, broken=''
+  const server=managerServer(config,new State(dir),{
+    network:async()=>({online,peers:[]}), verify:async()=>true,
+    updates:createUpdater({file:join(dir,'result.json')})
+  })
+  server.listen(0,'127.0.0.1')
+  await once(server,'listening')
+  t.after(()=>server.close())
+  const status={pid:process.pid,url:'https://'+config.host+'/',version:currentVersion,requests:0,tasks:0}
+  const checks=serviceChecks(config,{
+    read:async()=>status,
+    request:async(url,options)=>{
+      assert.equal(new URL(url).origin,'http://127.0.0.1:17592')
+      assert.equal(options.redirect,'error')
+      const path=new URL(url).pathname
+      if (broken==='legacy' && path==='/status') return Response.json({
+        address:status.url,update:{current:currentVersion},online,requests:[],sessions:[]
+      })
+      if (broken===path) {
+        if (path==='/status') return new Response(null,{status:503})
+        return new Response('stale',{headers:{'Content-Type':path==='/'?'text/html':'text/javascript'}})
+      }
+      const origin='http://127.0.0.1:'+server.address().port
+      return fetch(origin+path,{...options,headers:{...options.headers,Origin:origin}})
+    }
+  })
+  const before=()=>checks.beforeSwitch(status.pid,currentVersion)
+  const ready=wasOnline=>checks.ready(status.pid+1,currentVersion,wasOnline)
+  assert.equal(await before(),true)
+  assert.equal(await checks.ready(status.pid,currentVersion,true),false)
+  assert.equal(await checks.ready(status.pid+1,'1.0.0',true),false)
+  online=false
+  assert.equal(await ready(true),false)
+  assert.equal(await before(),false)
+  assert.equal(await ready(false),true)
+  online=true
+  assert.equal(await ready(true),true)
+  for (broken of ['/','/manage.js']) assert.equal(await ready(true),false)
+  broken='/status'
+  await assert.rejects(before(),/变化/)
+  await assert.rejects(ready(true),/管理页/)
+  broken='legacy'
+  await assert.rejects(ready(true),/管理端口/)
+  delete status.requests
+  delete status.tasks
+  assert.equal(await ready(true),true)
+  await assert.rejects(before(),/变化/)
+})
+
+function macArchive(t) {
+  const dir=fixture(t), name='CodexRelay-v'+currentVersion, root=join(dir,name)
+  mkdirSync(root)
+  for (const file of ['package.json','server.mjs','control.mjs','Pair.swift','plugins','.agents',
+    'lib','manager','public','scripts/setup.mjs'])
+    cpSync(join(import.meta.dirname,'..',file),join(root,file),{recursive:true})
+  const zip=join(dir,'test.zip')
+  const stage=(exclude='')=>{
+    const omit=exclude?['--exclude',name+'/'+exclude]:[]
+    execFileSync('/usr/bin/tar',['--format','zip','-cf',zip,...omit,name],{cwd:dir,env:{...process.env,COPYFILE_DISABLE:'1'}})
+    const next=mkdtempSync(join(dir,'next-'))
+    unpack(zip,currentVersion,next)
+    return next
+  }
+  return {root,stage}
+}
+
+test('Mac archive requires the phone, manager and updater entry points and allows new modules',
+  {skip:process.platform!=='darwin'},t=>{
+  const {root,stage}=macArchive(t)
+  writeFileSync(join(root,'lib/future.mjs'),'export const future=true')
+  assert.ok(existsSync(join(stage(),'lib/future.mjs')))
+  for (const file of ['manager/manage.js','public/app.js','lib/upgrade-worker.mjs'])
+    assert.throws(()=>stage(file),/内容异常/)
+})
+
+test('Mac archive requires the preview shell only when referenced',{skip:process.platform!=='darwin'},t=>{
+  const {root,stage}=macArchive(t)
+  const http=join(root,'lib/http-core.mjs')
+  writeFileSync(http,"const shell='../public/html-preview.html'")
+  assert.throws(()=>stage('public/html-preview.html'),/内容异常/)
+  writeFileSync(http,'// future release without the preview route')
+  assert.doesNotThrow(()=>stage('public/html-preview.html'))
+})
+
 test('archive staging rejects symlinks',{skip:process.platform!=='darwin'},t=>{
-  const dir=fixture(t), name='CodexRelay-v1.10.0'
-  mkdirSync(join(dir,name))
-  symlinkSync('/tmp',join(dir,name,'public'))
-  execFileSync('/usr/bin/tar',['--format','zip','-cf','test.zip',name],{cwd:dir})
-  assert.throws(()=>unpack(join(dir,'test.zip'),'1.10.0',join(dir,'next')),/内容异常/)
+  const {root,stage}=macArchive(t)
+  symlinkSync('/tmp',join(root,'public/link'))
+  assert.throws(()=>stage(),/内容异常/)
 })

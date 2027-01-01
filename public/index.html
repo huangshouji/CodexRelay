@@ -31,6 +31,7 @@
     <symbol id="folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/><path d="M3 10h18"/></symbol>
     <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2.5"/><path d="M5 16a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2"/></symbol>
     <symbol id="check" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></symbol>
+    <symbol id="checks" viewBox="0 0 24 24"><path d="m2 12 4 4L16 6m-6 9 3 3L23 8"/></symbol>
     <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
     <symbol id="file" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></symbol>
     <symbol id="download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 20h14"/></symbol>
@@ -88,6 +89,13 @@
             <button type="button" id="clear-query" class="field-clear" aria-label="清除搜索" hidden><svg class="icon"><use href="#close"/></svg></button>
           </label>
           <label class="project"><svg class="icon"><use href="#folder"/></svg><span id="filter-name" class="truncate">全部项目</span><svg class="icon"><use href="#down"/></svg><select aria-label="按项目筛选" id="projects"><option value="">全部项目</option></select></label>
+        </div>
+        <div id="unread-tools" hidden>
+          <button type="button" id="unread-filter" aria-pressed="false" hidden>未读</button>
+          <button type="button" id="read-all" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#checks"/></svg>
+            <span id="read-all-label">全部已读</span>
+          </button>
         </div>
         <div id="list-error" class="warning" role="alert" hidden></div>
         <nav id="threads" aria-label="Codex 会话"></nav>
@@ -162,11 +170,13 @@
   </dialog>
   <dialog id="file-viewer" aria-labelledby="viewer-title">
     <header class="toolbar">
-      <h2 id="viewer-title" class="truncate">文件预览</h2>
+      <h2 id="viewer-title" class="truncate" tabindex="-1" autofocus>文件预览</h2>
+      <button type="button" id="viewer-toggle" hidden>源码</button>
       <button type="button" id="viewer-copy" class="tool" aria-label="复制内容"><svg class="icon"><use href="#copy"/></svg></button>
       <button type="button" id="viewer-download" class="tool" aria-label="下载文件"><svg class="icon"><use href="#download"/></svg></button>
       <button type="button" id="viewer-close" class="tool" aria-label="关闭"><svg class="icon"><use href="#close"/></svg></button>
     </header>
+    <div id="viewer-page" hidden></div>
     <pre id="viewer-content"></pre>
   </dialog>
 </body>

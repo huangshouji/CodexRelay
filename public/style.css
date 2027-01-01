@@ -1,4 +1,6 @@
 :root {
+  --unread: #145bd3;
+  --unread-bg: #e4efff;
   color-scheme: light dark;
   --paper: #fff;
   --soft: #f7f9f8;
@@ -26,6 +28,8 @@
 }
 @media (prefers-color-scheme: dark) {
   :root {
+    --unread: #8dbaff;
+    --unread-bg: #192e4d;
     --paper: #101311;
     --soft: #141816;
     --field: #232825;
@@ -144,6 +148,18 @@ dialog .toolbar { padding: 0; margin-right: -10px }
 #settings .icon,.project .icon:last-of-type { width: 14px; height: 14px; stroke-width: 2.3 }
 .heading { gap: 10px; padding: 3px var(--right) 11px var(--left); flex: none }
 #count { font-size: 15px; color: var(--dim); font-variant-numeric: tabular-nums; padding-top: 8px }
+#unread-filter,.group-unread { flex: none; background: var(--unread-bg); color: var(--unread); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap }
+#unread-tools { display: flex; flex: none; align-items: center; justify-content: space-between; margin: -7px var(--right) 4px var(--left) }
+#unread-filter { padding: 0 12px; min-height: 36px; font-size: 13px; border-radius: 18px }
+#unread-filter[aria-pressed="true"] { background: #145bd3; color: #fff }
+#read-all { display: inline-flex; gap: 5px; align-items: center; padding: 0 6px; min-height: 44px; color: var(--accent); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums }
+#read-all .icon { width: 18px; height: 18px; stroke-width: 2.2 }
+.group-unread { padding: 1px 7px; border-radius: 12px; font-size: 12px }
+.unread-dot,#return.other-unread:after { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--unread) }
+.row-item.is-unread .row-top { font-weight: 700; gap: 7px }
+.row-item.is-unread .row-top time { margin-left: auto }
+#return.other-unread { position: relative }
+#return.other-unread:after { content: ''; position: absolute; top: 5px; right: 5px }
 #refresh-page { display: inline-flex; align-items: center; justify-content: center; gap: 6px; margin-left: auto; min-height: 44px; min-width: 106px; padding: 0 12px; border-radius: 22px; background: var(--accent-bg); color: var(--accent); font-size: 14px; font-weight: 600; white-space: nowrap }
 #refresh-page .icon { width: 17px; height: 17px; stroke-width: 2.1 }
 #refresh-page:disabled { opacity: .8 }
@@ -333,8 +349,8 @@ dialog .toolbar { padding: 0; margin-right: -10px }
 .file-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px }
 .file-name { font-size: 14px; font-weight: 600; color: var(--ink) }
 .file-meta { font-size: 12px; color: var(--dim) }
-.file-actions { display: flex; align-items: center; gap: 6px; flex: none }
-.file-btn { padding: 6px 11px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-bg); min-height: 32px }
+.file-open { flex: 1; display: flex; align-items: center; gap: 10px; text-align: left; border-radius: 8px }
+.file-btn { flex: none; padding: 6px 11px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--accent); background: var(--accent-bg); min-height: 32px }
 .file-btn.secondary { color: var(--sub); background: var(--field) }
 .file-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; margin: 0 2px; border-radius: 7px; background: var(--accent-bg); color: var(--accent); font-size: .92em; font-weight: 550; vertical-align: baseline; max-width: 100% }
 .file-chip .icon { width: 13px; height: 13px }
@@ -348,7 +364,14 @@ dialog .toolbar { padding: 0; margin-right: -10px }
 #file-viewer { width: min(100%, 760px); max-height: min(86dvh, 760px); display: flex; flex-direction: column; padding: 10px 18px 18px }
 #file-viewer:not([open]) { display: none }
 #file-viewer .toolbar { padding: 0 0 8px; border-bottom: 1px solid var(--line); margin-right: -8px }
+#viewer-title { outline: none }
 #viewer-content { flex: 1; overflow: auto; font: 12.5px/1.6 var(--mono); white-space: pre; padding: 12px 0 4px; color: var(--ink); -webkit-overflow-scrolling: touch; overscroll-behavior: contain }
+#file-viewer.web-view { width: 100%; height: 100dvh; max-height: 100dvh; margin: 0; padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); border-radius: 0; overflow: hidden }
+#file-viewer.web-view .toolbar { margin: 0; padding: calc(4px + env(safe-area-inset-top)) 6px 4px 16px }
+#file-viewer.web-view #viewer-content { padding: 16px }
+#viewer-toggle { flex: none; color: var(--accent); background: var(--accent-bg); padding: 0 12px; min-height: 34px; border-radius: 10px; font-size: 14px; font-weight: 600; margin-inline: 8px 4px }
+#viewer-page { flex: 1; min-height: 0; background: white }
+#viewer-page iframe { display: block; border: 0; width: 100%; height: 100%; color-scheme: normal }
 
 #status .running { width: fit-content; margin: 0 0 12px; font-size: 14px }
 #outgoing .user { margin-bottom: 12px }
@@ -397,6 +420,11 @@ html.keyboard footer { padding-block: 4px }
   dialog { margin: auto auto 0; width: 100%; border-radius: 24px 24px 0 0; padding-bottom: calc(12px + var(--bottom)) }
   #lightbox { border-radius: 0; padding: 0; margin: 0 }
   #file-viewer { max-height: 88dvh }
+}
+@media (max-width: 365px) {
+  .heading { gap: 6px }
+  #refresh-page { min-width: 0; padding: 0 8px }
+  #refresh-page .icon { display: none }
 }
 @media (max-height: 500px) {
   .heading { padding-block: 0 6px }

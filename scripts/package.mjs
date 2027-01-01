@@ -19,6 +19,9 @@ for (const path of files) {
 }
 for (const file of ['LICENSE', '.agents/plugins/marketplace.json', 'plugins/relay/.mcp.json',
   'plugins/relay/.codex-plugin/plugin.json', '安装.command', 'install.mjs',
+  '启动.command', '停止.command', '开启自启.command', '关闭自启.command', '登记手机.command',
+  '暂停手机入口.command', 'scripts/node.sh', 'control.mjs', 'public/html-preview.html',
+  'lib/mac-service.mjs', 'lib/mac-devices.mjs', 'lib/network.mjs',
   'lib/releases.mjs', 'lib/update-core.mjs', 'lib/setup-core.mjs', 'lib/http-core.mjs',
   'lib/manager-core.mjs', 'lib/sidebar-core.mjs', 'windows/lib/updates.mjs', 'windows/lib/upgrade-worker.mjs',
   'windows/README.md', 'windows/prepare.ps1', 'windows/start.ps1', 'windows/server.mjs',

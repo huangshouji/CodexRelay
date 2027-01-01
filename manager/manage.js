@@ -244,23 +244,28 @@ $('check-update').onclick = () => update(false)
 $('install-update').onclick = () => update(true)
 let previousQr
 const handoff = /^#\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(location.hash) ? location.hash : ''
+function showAddress(url) {
+  address = url || ''
+  $('copy').disabled = !address
+  for (const id of ['connect','detail','tip']) if ($(id)) $(id).hidden = !address
+  if ($('phone-url')) $('phone-url').textContent = address
+}
 function render(data) {
   const {sessions,requests,phones,online} = data
   const windowsMode = 'tail' in data
   hasRequests = requests.length > 0
   showUpdate(data.update)
   $('host').textContent = data.name
+  $('error').hidden = true
   if (windowsMode) {
     const active = data.tail
     $('network').className = active ? 'online' : 'off'
     $('network').textContent = active ? 'Tailscale 在线' : '私网未连接'
     if ($('health')) $('health').textContent = data.note || ''
-    if ($('connect')) $('connect').hidden = !active
-    if ($('detail')) $('detail').hidden = !active
     if ($('action-title')) $('action-title').textContent = handoff ? '接力当前会话' : '配对 iPhone'
     if ($('apply')) $('apply').textContent = handoff ? '已配对的手机将打开当前会话。' : '在手机上轻点「请求配对」。'
     if ($('compare')) $('compare').textContent = handoff ? '首次使用请申请配对并核对数字。' : '核对两端的六位数字，再允许配对。'
-    address = active ? active.url + handoff : ''
+    showAddress(active ? active.url + handoff : '')
     if (address && previousQr !== address && $('qr') && typeof qrcode === 'function') {
       const qr = qrcode(0, 'M')
       qr.addData(address)
@@ -268,19 +273,15 @@ function render(data) {
       $('qr').src = qr.createDataURL(6, 24)
     }
     previousQr = address || 'disabled'
-    if ($('phone-url')) $('phone-url').textContent = address
-    $('copy').disabled = !active
-    $('error').hidden = true
   } else {
-    $('network').className = online ? 'online' : 'off'
-    $('network').textContent = online ? 'Tailscale 在线' : online === null ? '状态未知' : '私网未连接'
-    address = data.address
-    $('copy').disabled = false
-    const message = !online ? '请检查 Mac 的 Tailscale 连接和 HTTPS 转发。'
-      : !phones.length ? '没有找到 iPhone。请先将手机连接至同一 Tailscale 账号，再更新 Relay 的设备列表。'
-      : phones.every(p=>p.online === false) ? 'iPhone 暂时离线，请先在手机上连接 Tailscale。' : ''
-    $('error').textContent = message
-    $('error').hidden = !message
+    const active = online && (data.available ?? phones.some(p => p.online))
+    showAddress(active ? data.address : '')
+    $('network').className = active ? 'online' : 'off'
+    $('network').textContent = active ? 'Tailscale 在线' : online ? '手机未就绪' : '入口暂停'
+    $('health').className = active ? '' : 'off'
+    $('health').textContent = data.note || (!online ? '请检查 Mac 的 Tailscale 连接和 HTTPS 转发。'
+      : !phones.length ? '请先登记同账号的 iPhone。'
+      : !active ? 'iPhone 暂时离线，请先在手机上连接 Tailscale。' : '')
   }
   const view = JSON.stringify(windowsMode ? [sessions,requests] : [sessions,requests,phones])
   if (lastView === view) return
@@ -363,6 +364,10 @@ async function refresh(force = false, manual = false) {
     await syncView(data.update, n, manual)
   } catch (e) {
     if (n !== seq) return
+    showAddress('')
+    if ($('health')) $('health').textContent = ''
+    $('requests').replaceChildren()
+    lastView = null
     if (Date.now() < reconnectUntil) {
       $('network').textContent = '正在重连'
       $('network').className = ''
@@ -370,14 +375,10 @@ async function refresh(force = false, manual = false) {
       return
     }
     $('check-update').disabled = $('install-update').disabled = true
-    if ($('qr') && $('connect')) $('connect').hidden = true
-    if ($('qr') && $('detail')) $('detail').hidden = true
     $('network').textContent = '连接中断'
     $('network').className = 'off'
     $('error').hidden = false
     $('error').textContent = '暂时无法读取配对状态，请确认本机 Relay 服务正在运行。'
-    $('requests').replaceChildren()
-    lastView = null
   } finally { if (n === seq) inFlight = false }
 }
 $('refresh').onclick = async () => {
@@ -391,6 +392,7 @@ $('refresh').onclick = async () => {
   }
 }
 $('copy').onclick = async () => {
+  if (!address) return
   try { await navigator.clipboard.writeText(address); toast('已复制手机网址') }
   catch { toast(address) }
 }
