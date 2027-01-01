@@ -108,7 +108,11 @@ input:focus,textarea:focus { outline: none }
 .hint,dialog p { margin-top: 18px; color: var(--dim); font-size: 14px; line-height: 1.6 }
 .hint { text-align: center }
 .install-help .icon { width: 17px; height: 17px; vertical-align: -.15em }
-@media (display-mode: standalone) { .install-help { display: none } }
+.standalone-help { display: none }
+@media (display-mode: standalone) {
+  .install-help { display: none }
+  .standalone-help { display: block }
+}
 dialog { width: min(100%,414px); max-width: 100%; margin: auto; border: 0; border-radius: 24px; background: var(--paper); color: var(--ink); padding: 12px 22px 22px; overflow-wrap: anywhere }
 dialog::backdrop { background: #07171361; backdrop-filter: blur(3px) }
 dialog .toolbar { padding: 0; margin-right: -10px }
@@ -234,6 +238,15 @@ dialog .toolbar { padding: 0; margin-right: -10px }
 .message { margin-bottom: 22px; min-width: 0; overflow-wrap: anywhere; line-height: 1.7 }
 .user { width: fit-content; max-width: 89%; margin-left: auto }
 .user .body { background: var(--bubble); padding: 10px 15px; border-radius: 19px 19px 5px 19px; white-space: pre-wrap }
+.annotation-count { font-size: 13px; font-weight: 600; color: var(--accent) }
+.annotation { margin-top: 8px }
+.annotation + .annotation,.annotation-request { border-top: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); margin-top: 11px; padding-top: 11px }
+.annotation blockquote,.annotation summary { margin-bottom: 5px; padding-left: 10px; border-left: 3px solid var(--dot); color: var(--sub); font-size: 14px; line-height: 1.55; tab-size: 2 }
+.annotation summary { cursor: pointer; list-style: none }
+.annotation summary::-webkit-details-marker { display: none }
+.annotation .expand,.annotation .collapse { display: inline-block; color: var(--accent); font-size: 13px; font-weight: 600 }
+.annotation .expand { margin-left: 6px }
+.annotation details:not([open]) .collapse,.annotation details[open] .excerpt,.annotation details[open] .expand { display: none }
 .message.error { border-left: 3px solid var(--error); padding: 4px 12px; font-size: 14px; white-space: pre-wrap; color: var(--error) }
 .sender,.code-bar,.actions { gap: 7px; font-size: 13px; font-weight: 600; color: var(--sub) }
 .sender { margin-bottom: 6px }

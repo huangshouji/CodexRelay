@@ -55,6 +55,65 @@ test('a phone must be approved on Mac, and only that phone can use its unique ke
   assert.ok(state.authenticate('Bearer '+second,phone))
 })
 
+test('one Home Screen token shares the approved browser grant, edits and revocation across restarts', async t=>{
+  const state=fixture(t)
+  const manager=await serving(t,managerServer(config,state,{network,verify:async()=>true}))
+  const browser=state.requestPair(phone,'Safari').key
+  const auth='Bearer '+browser
+  assert.equal(state.prepareHome(state.authenticate(auth,phone)),null)
+  state.decide([...state.requests.keys()][0],true)
+  const grant=state.authenticate(auth,phone)
+  const expires=grant.expires
+  const key=state.prepareHome(grant)
+  assert.equal(state.claimHome(key,mac),null)
+  assert.equal(state.authenticate('Bearer '+key,phone),null)
+  const token=state.claimHome(key,phone)
+  assert.ok(token && token!==browser && token!==key)
+  assert.equal(state.claimHome(key,phone),null)
+  assert.equal(state.prepareHome(grant),null)
+  assert.equal(state.authenticate('Bearer '+token,mac),null)
+  assert.equal(state.authenticate('Bearer '+token,phone),grant)
+  const view=await (await manager('/status')).json()
+  assert.equal(view.sessions.length,1)
+  assert.equal(view.sessions[0].client,'Safari + 主屏幕')
+  assert.equal(view.sessions[0].expires,expires)
+  assert.ok(!JSON.stringify(view).includes(sha(token)))
+  for(const secret of [token,browser,key]) assert.ok(!readFileSync(state.file,'utf8').includes(secret))
+  state.editSession({id:grant.id,revision:0,alias:'iPhone',validity:'1d'})
+  const restored=new State(join(state.file,'..'))
+  const home=restored.authenticate('Bearer '+token,phone)
+  assert.equal(home,restored.authenticate(auth,phone))
+  assert.equal(home.alias,'iPhone')
+  assert.ok(home.expires<expires)
+  restored.logout(home)
+  assert.equal(restored.authenticate(auth,phone),null)
+  assert.equal(restored.authenticate('Bearer '+token,phone),null)
+})
+
+test('Home Screen tickets cannot outlive their browser grant, timeout, replacement or server', t=>{
+  const state=fixture(t)
+  const pair=client=>state.authenticate('Bearer '+state.pair(state.newPin(),phone,client),phone)
+  assert.equal(state.prepareHome(pair('主屏幕')),null)
+  const grant=pair('Safari')
+  const first=state.prepareHome(grant)
+  const next=state.prepareHome(grant)
+  assert.equal(state.claimHome(first,phone),null)
+  assert.equal(new State(join(state.file,'..')).claimHome(next,phone),null)
+  state.homeTickets.get(grant).expires=0
+  assert.equal(state.claimHome(next,phone),null)
+  const key=state.prepareHome(grant)
+  grant.expires=Date.now()-1
+  assert.equal(state.claimHome(key,phone),null)
+  for(const all of [false,true]){
+    const s=pair('Safari')
+    const ticket=state.prepareHome(s)
+    if(all) state.revoke()
+    else state.logout(s)
+    assert.equal(state.claimHome(ticket,phone),null)
+    assert.equal(state.homeTickets.size,0)
+  }
+})
+
 test('rejected, cancelled, expired, and globally revoked requests cannot be used', t=>{
   const state=fixture(t)
   for (const mode of ['reject','cancel','expire','revoke']) {

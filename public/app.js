@@ -18,7 +18,7 @@ function applyHostLabels() {
     $('open-mac').setAttribute('aria-label', label)
   }
   if ($('logout-note')) {
-    $('logout-note').textContent = '置顶和草稿只保存在此设备。解除配对后，此处的草稿和发送记录将被清除，' + hostLabel + ' 上的会话不受影响。'
+    $('logout-note').textContent = '置顶和草稿只保存在当前入口。解除配对会同时撤销共用此授权的入口，' + hostLabel + ' 上的会话不受影响。'
   }
   if ($('manual')) $('manual').hidden = !allowPin
   if ($('code')) $('code').required = allowPin
@@ -719,6 +719,33 @@ function questionCard(item) {
   return card
 }
 
+function userBubble({text, annotations}) {
+  const body = el('div', 'body')
+  if (annotations?.length) {
+    body.append(el('div', 'annotation-count', annotations.length + ' 条批注'))
+    for (const {quote, note} of annotations) {
+      const row = el('div', 'annotation')
+      const original = el('blockquote', '', quote)
+      if (quote.length > 60 || quote.split('\n', 3).length > 2) {
+        const details = el('details')
+        const summary = el('summary')
+        const chars = Array.from(quote.replace(/\s+/gu, ' '))
+        const short = chars.length > 50 ? chars.slice(0, 50).join('') + '…' : chars.join('')
+        summary.append(el('span', 'excerpt', short), el('span', 'expand', '展开原文'), el('span', 'collapse', '收起原文'))
+        // Re-evaluate the scroll position before the resize observer can
+        // treat an expanded quote as new content and jump to its end.
+        summary.onclick = () => requestAnimationFrame(() => log.onscroll())
+        details.append(summary, original)
+        row.append(details)
+      } else if (quote) row.append(original)
+      row.append(el('p', '', note))
+      body.append(row)
+    }
+    if (text) body.append(el('p', 'annotation-request', text))
+  } else body.textContent = text
+  return body
+}
+
 function message(item, threadId = '') {
   const node = el('article', 'message ' + item.role)
   const hasAttachments = Array.isArray(item.attachments) && item.attachments.length > 0
@@ -735,7 +762,12 @@ function message(item, threadId = '') {
     if (hasAttachments) node.append(renderAttachments(threadId, item.attachments))
   } else {
     if (hasAttachments) node.append(renderAttachments(threadId, item.attachments))
-    if (item.text) node.append(el('div', 'body', item.text), copyButton(item.text))
+    if (item.text || item.annotations?.length) {
+      const parts = (item.annotations || []).map(({quote, note}) =>
+        [quote && '原文：' + quote, '批注：' + note].filter(Boolean).join('\n'))
+      if (item.text) parts.push(item.text)
+      node.append(userBubble(item), copyButton(parts.join('\n\n')))
+    }
   }
   return node
 }
@@ -784,7 +816,8 @@ async function api(path, body) {
   const headers = { Accept: 'application/json' }
   if (token) headers.Authorization = 'Bearer ' + token
   const timeout = new AbortController()
-  const request = { headers, cache: 'no-store', redirect: 'error', credentials: 'omit', signal: timeout.signal }
+  const credentials = path === 'home/prepare' || path === 'home/claim' ? 'same-origin' : 'omit'
+  const request = { headers, cache: 'no-store', redirect: 'error', credentials, signal: timeout.signal }
   if (body) {
     headers['X-Relay'] = '1'
     headers['Content-Type'] = 'application/json'
@@ -854,6 +887,45 @@ function showPair(error = '') {
 }
 
 const standalone = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches
+const appleMobile = () => /iPhone|iPad|iPod/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+
+// WebKit copies the ticket only when installing a new web app. Never
+// replace a saved token or disturb a pending manual pairing request.
+async function claimHome() {
+  if (token || !standalone() || !appleMobile()) return null
+  try {
+    const pending = JSON.parse(sessionStorage.getItem('relay.request'))
+    if (pending?.key && pending.expires > Date.now()) return null
+    // Do not spend the one-time ticket when this web app cannot save a key.
+    localStorage.setItem('relay.home.check', '1')
+    localStorage.removeItem('relay.home.check')
+    return (await api('home/claim', {standalone:true})).token
+  } catch (err) {
+    if (err === stale) throw err
+    return null
+  }
+}
+
+async function prepareHome(linked) {
+  const help = $('home-help')
+  if (linked) {
+    help.textContent = '浏览器和主屏幕共用同一条配对。'
+    return
+  }
+  if (standalone() || !appleMobile()) return
+  help.textContent = '正在准备主屏幕配对…'
+  try {
+    const result = await api('home/prepare', {})
+    if (result.homeLinked) return prepareHome(true)
+    if (result.ready) {
+      help.textContent = 'iOS 17.2 及以上可在 Safari 分享菜单中选择「添加到主屏幕」。请在刷新或配对后 10 分钟内添加并首次打开图标，以沿用本次配对。'
+      return
+    }
+  } catch (err) { if (err === stale) return }
+  help.textContent = '未能准备主屏幕配对。请刷新页面后再添加，或从图标打开后单独配对。'
+}
+
 let waiting = null, checkTimer
 function clearRequest(message) {
   clearTimeout(checkTimer)
@@ -868,12 +940,12 @@ function clearRequest(message) {
     $('pair-error').textContent = message
   }
 }
-function paired(key) {
+function paired(key, linked = false) {
   if (!key || !save(tokenKey, key)) throw new Error('请允许此网站保存数据后重新配对。')
   clearRequest()
   token = key
   if ($('code')) $('code').value = ''
-  start()
+  start(linked)
 }
 function awaitingMac(ticket) {
   waiting = ticket
@@ -985,7 +1057,7 @@ if ($('reconnect-btn')) {
 $('logout').onclick = async () => {
   const ok = await confirmAction({
     title: '解除配对？',
-    message: '将清除此处的草稿、发送记录和置顶，' + hostLabel + ' 上的会话及排队消息将保留。',
+    message: '共用此配对的浏览器和主屏幕将同时失去访问权限。将清除此处的草稿、发送记录和置顶，' + hostLabel + ' 上的会话及排队消息将保留。',
     confirmLabel: '解除配对',
     danger: true
   })
@@ -1018,8 +1090,10 @@ async function boot() {
     hostLabel = res.hostLabel || '电脑'
     allowPin = res.allowPin === true
     applyHostLabels()
-    if (res.authenticated && token) start()
-    else showPair(token ? '配对已失效，请重新配对。' : '')
+    if (res.authenticated && token) return start(res.homeLinked)
+    const key = await claimHome()
+    if (key) return paired(key, true)
+    showPair(token ? '配对已失效，请重新配对。' : '')
   } catch (error) {
     if (error === stale) return
     if ($('splash-text')) $('splash-text').textContent = error.message
@@ -1030,7 +1104,7 @@ async function boot() {
   }
 }
 
-function start() {
+function start(linked = false) {
   generation++
   save('relay.host', host)
   const prefix = 'relay:' + host + ':'
@@ -1059,6 +1133,7 @@ function start() {
   route()
   refreshList()
   startStream()
+  prepareHome(linked)
 }
 
 // Reuse stable rows and messages across polls. This keeps focus, text selections,
@@ -1699,7 +1774,7 @@ function renderMessages(view, items, older) {
   const rows = new Map()
   for (const item of items) {
     const old = prev.get(item.id)
-    const sig = JSON.stringify([item.role, item.text, item.attachments || null, item.media || null, item.questions || null])
+    const sig = JSON.stringify([item.role, item.text, item.attachments, item.media, item.questions, item.annotations])
     rows.set(item.id, old && old.sig === sig
       ? old : { ...item, sig, node: message(item, view.id) })
   }
@@ -1894,11 +1969,11 @@ function renderOutgoing() {
   if (v.lastOutgoing === key) return
   v.lastOutgoing = key
   out.replaceChildren()
-  function bubble(text, label, error) {
+  function bubble(item, label, error) {
     const node = el('div', 'message user')
     const actions = el('div', 'actions')
     actions.append(el('span', error ? 'error' : '', label))
-    node.append(el('div', 'body', text), actions)
+    node.append(userBubble(item), actions)
     out.append(node)
     return actions
   }
@@ -1908,18 +1983,18 @@ function renderOutgoing() {
       continue
     }
     const waiting = v.cancelling.has(q.id)
-    const actions = bubble(q.text, waiting ? '正在撤回…' : '已排队')
+    const actions = bubble(q, waiting ? '正在撤回…' : '已排队')
     if (q.canCancel && !waiting) actions.append(button('撤回', () => cancel(v, q)))
   }
-  for (const item of v.accepted) bubble(item.text, item.queued ? '已排队' : '已发送')
+  for (const item of v.accepted) bubble(item, item.queued ? '已排队' : '已发送')
   for (const item of local) {
     if (session.pending.has(item.requestId)) {
-      bubble(item.text, '正在发送…')
+      bubble(item, '正在发送…')
       continue
     }
     const expired = Date.now() - item.created >= 7 * 86400000
     const error = expired ? '已超过重试期限，请先在 ' + hostLabel + ' 核对记录。' : item.error || '发送结果待确认'
-    const actions = bubble(item.text, error, true)
+    const actions = bubble(item, error, true)
     actions.append(copyButton(item.text))
     if (!expired) actions.append(button('重试', () => send(v, item)))
     actions.append(button('移除', async () => {

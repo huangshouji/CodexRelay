@@ -58,9 +58,23 @@ Both platforms accept `RELAY_CODEX` and `RELAY_TAILSCALE` as absolute paths to c
 ## 3. Pair the browser
 
 1. On the computer open **配对管理** in the sidebar or [the local manager](http://127.0.0.1:17592/). The manager address works only on the computer.
-2. On the iPhone connect Tailscale, scan the QR code and open the full `https://…ts.net:7449/` address in Safari. To use a Home Screen web app, add it first and open the icon before pairing. Safari and the Home Screen app may need separate authorizations.
+2. On the iPhone connect Tailscale, scan the QR code and open the full `https://…ts.net:7449/` address in Safari. If you only need the [Home Screen web app](#add-to-home-screen), add it first and open the icon before pairing.
 3. Tap **请求配对**. Compare the six digits shown on both screens. Select **允许配对** on the computer only for your own matching request. The request expires after three minutes.
 4. Open an existing conversation on the phone and send a short test. You should see the same thread on the computer.
+
+### Add to Home Screen
+
+Want a shortcut to your paired Safari page? [On iOS 26 or later](https://webkit.org/blog/17333/), select **Share → Add to Home Screen**, turn **Open as Web App** off and tap **Add**. This creates a browser bookmark. If it opens the same Safari profile, the existing pairing works even with Relay v1.12.1.
+
+For a single pairing on any Relay version, open the QR address in Safari, select **Share → Add to Home Screen**, enable **Open as Web App** if shown, then tap **Add**. Open the new icon and complete step 3 there. [Apple instructions](https://support.apple.com/guide/iphone/iphea86e5236/ios)
+
+Already paired in Safari? [Starting in iOS 17.2](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/), installing a web app copies cookies once. It does not copy browser local storage or update existing icons.
+
+1. Update Relay on the computer to **v1.12.2 or later**. On the same iPhone, connect Tailscale, open the paired Safari page and tap **刷新页面**. Tap the computer name at the top.
+2. If you see **10 分钟**, add a new icon from this page with **Open as Web App** enabled if shown, and open it within those ten minutes. Avoid another Safari reload or Relay restart before opening the icon. A successful transfer opens the thread list with one **Safari + 主屏幕** entry in the manager.
+3. On Relay v1.12.1 and earlier, or if the icon already exists, the ticket expires or cookies were not copied, pair separately from the icon. On supported versions you can also reload Safari and add a new icon. Tailscale registration stays unchanged.
+
+One linked icon and its browser share expiry and revocation. Removing the pairing from either entry revokes both. Existing independent pairings stay separate. Drafts, pins and unconfirmed sends are local to each entry. Save any drafts before deleting an icon.
 
 ## Everyday use
 
@@ -72,6 +86,7 @@ Both platforms accept `RELAY_CODEX` and `RELAY_TAILSCALE` as absolute paths to c
 | Answer questions | Choose an option, add notes or type your own answer, then tap **提交回答**. **已回答** confirms submission. A queued reply may still be waiting for pickup. Avoid answering twice. |
 | Dictate | Tap the microphone and select **完成** to review or **取消** to restore the prior draft. Send manually. The browser or OS may process speech online. Relay receives only submitted text. [Keyboard dictation](https://support.apple.com/guide/iphone/iph2c0651d2/ios) is an alternative. |
 | Inspect results | Tap images to enlarge them. Preview supported text files or download available files. A path on another computer does not transfer its contents. |
+| Read annotations | Each comment appears with its selection. Tap **展开原文** to expand a long quote. Copying includes the selection and comment. |
 | Return to desktop | Tap the monitor icon and confirm. The conversation may appear on the computer screen. |
 
 Keep new conversations, permission approvals, task interruption and file review on the computer. Older or unstructured questions may also require desktop access. When delivery is uncertain, refresh the thread and check the queue before retrying the retained message.

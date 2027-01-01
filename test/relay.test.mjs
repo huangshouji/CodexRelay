@@ -252,7 +252,7 @@ test('ambiguous lost response never re-enqueues and can be reconciled by origina
   assert.equal(calls.filter(([m])=>m==='thread/queue/add').length,1)
 })
 
-test('Serve headers, origin, identity, pairing, method and API boundaries', async t => {
+async function serveFixture(t) {
   const {threads,state,rpc}=fixture(t)
   const config={ name:'demo',host:'mac.demo.ts.net:7449', login:'user@test',
     devices:[{id:'phone',ips:['100.76.0.1']},{id:'mac',ips:['100.76.0.2']}] }
@@ -272,6 +272,42 @@ test('Serve headers, origin, identity, pairing, method and API boundaries', asyn
     req.on('error',reject)
     req.end(body ? JSON.stringify(body) : undefined)
   })
+  return {api,state,threads,rpc}
+}
+
+test('Home Screen cookie is scoped, short-lived and usable only on the same phone for a single claim',async t=>{
+  const {api,state}=await serveFixture(t)
+  const prepare='/api/home/prepare', claim='/api/home/claim'
+  const browser=state.pair(state.newPin(),'phone','Safari')
+  const auth={authorization:'Bearer '+browser}
+  assert.equal((await api(prepare,{})).code,401)
+  assert.equal((await api(prepare,{}, {...auth,origin:'https://other.example'})).code,403)
+  const ready=await api(prepare,{},auth)
+  assert.equal(JSON.parse(ready.body).ready,true)
+  const [header]=ready.headers['set-cookie']
+  assert.match(header,/^__Secure-RelayHome=[\w-]{43}; Path=\/api\/home\/claim; Max-Age=600; Secure; HttpOnly; SameSite=Strict$/)
+  assert.ok(!header.includes(browser))
+  const cookie=header.split(';')[0], body={standalone:true}
+  assert.equal((await api('/api/threads',null,{cookie})).code,401)
+  assert.equal((await api(claim,null,{cookie})).code,401)
+  assert.equal((await api(claim,body,{cookie,origin:'https://other.example'})).code,403)
+  assert.equal((await api(claim,body,{cookie,'x-relay':'0'})).code,403)
+  assert.equal((await api(claim,body,{cookie,'tailscale-user-login':'other'})).code,403)
+  assert.equal((await api(claim,{standalone:false},{cookie})).code,403)
+  assert.equal((await api(claim,body,{cookie,'x-forwarded-for':'100.76.0.2'})).body,'{}')
+  assert.equal((await api(claim,body,{cookie:cookie+'; '+cookie})).body,'{}')
+  const linked=await api(claim,body,{cookie:'unrelated=1; '+cookie})
+  assert.match(linked.headers['set-cookie'][0],/Max-Age=0;/)
+  const home={authorization:'Bearer '+JSON.parse(linked.body).token}
+  assert.equal((await api(claim,body,{cookie})).body,'{}')
+  assert.equal((await api('/api/threads',null,home)).code,200)
+  assert.equal(JSON.parse((await api('/api/session',null,auth)).body).homeLinked,true)
+  assert.equal((await api('/api/logout',{},auth)).code,200)
+  assert.equal((await api('/api/threads',null,home)).code,401)
+})
+
+test('Serve headers, origin, identity, pairing, method and API boundaries', async t => {
+  const {api,state,threads,rpc}=await serveFixture(t)
   assert.equal((await api('/api/threads')).code,401)
   assert.equal((await api('/api/session',null,{'tailscale-user-login':'someone'})).code,403)
   assert.equal((await api('/api/session',null,{'x-forwarded-for':'100.76.0.1, 100.65.0.5'})).code,403)
@@ -828,6 +864,63 @@ test('Codex attachment headers are presentation metadata and cannot grant access
   assert.equal(threads.formatMessage(thread,{id:'t'},user(wrapper)).attachments,undefined)
   const literal='示例：'+wrapper
   assert.equal(threads.formatMessage(thread,{id:'t'},user(literal)).text,literal)
+})
+
+const annotated = (rows, tail = '') => '\n# Response annotations:\n\n<response-annotations>\n' +
+  JSON.stringify(rows) + '\n</response-annotations>\n\n' + tail
+
+test('response annotations keep each selection paired with its note and strip desktop metadata',async t=>{
+  const {threads,rpc,items}=fixture(t)
+  const source={messageId:'private-id',turnId:'source-turn',bodyOffsets:{startOffset:23,endOffset:135}}
+  const rows=[
+    {text:'类型\t说明\n标题\t详情',annotation:'请调整\n下一行',source,id:'internal'},
+    {text:'示例 </response-annotations> [路径](/demo/data.png)',annotation:'稍后处理',source}
+  ]
+  const expected=rows.map(r=>({quote:r.text,note:r.annotation}))
+  const text=annotated(rows,'## My request:\n已在批注中回答').replaceAll('\n','\r\n')
+  const input=[{type:'text',text}]
+  rpc.turns=[{id:'turn',status:'completed',items:[{id:'u',type:'userMessage',content:input}]}]
+  items.push({id:'queued',input})
+  const {messages,queued}=await threads.detail(threadId)
+  for (const display of [messages[0],queued[0]]) {
+    assert.equal(display.text,'已在批注中回答')
+    assert.deepEqual(display.annotations,expected)
+    assert.doesNotMatch(JSON.stringify(display),/private-id|bodyOffsets|source-turn|internal|My request/)
+  }
+  assert.equal(input[0].text,text)
+  assert.equal(threads.media.size,0)
+  assert.equal(queued[0].canCancel,false)
+  rpc.call=async method=>method==='thread/list'?{data:[{...thread,name:text.slice(0,90),preview:text}]}:{data:[]}
+  const [summary]=(await threads.list()).threads
+  assert.equal(summary.title,'［批注］')
+  assert.equal(summary.preview,'［2 条批注］已在批注中回答')
+})
+
+test('annotated attachments, standalone notes and invalid data do not expose control payloads',t=>{
+  const {threads}=fixture(t)
+  const show=(text,extra=[])=>threads.formatMessage(thread,{id:'t'},
+    {type:'userMessage',id:'u',content:[{type:'text',text},...extra]})
+  const base=annotated([{text:'原文',annotation:'意见'}])
+  const files='# Files mentioned by the user:\n\n## a.png: C:/temp/a.png\nImage attachment: true\n\n## My request for Codex:\n另有补充'
+  const result=show(base+files,[{type:'image',url:'data:image/png;base64,YQ=='}])
+  assert.equal(result.attachments.length,1)
+  assert.equal(result.text,'另有补充')
+  assert.deepEqual(result.annotations,[{quote:'原文',note:'意见'}])
+  assert.equal(show(base).text,'')
+  assert.equal(show(base).annotations[0].note,'意见')
+  const malformed=base.replace('"意见"','{"messageId":"private-id"}')+'## My request:\n仍需保留'
+  assert.match(show(malformed).text,/仍需保留/)
+  assert.doesNotMatch(show(malformed).text,/private-id|response-annotations/)
+  assert.doesNotMatch(show(base.slice(0,-12)).text,/response-annotations/)
+  const literal='~~~xml\n'+base+'~~~'
+  assert.equal(show(literal).text,literal)
+  assert.equal(threads.formatMessage(thread,{id:'t'},entry('agentMessage','a',base)).text,base)
+  const large=show(annotated([{text:'长'.repeat(110000),annotation:'保留意见'},
+    {text:'下一处',annotation:'保留后续意见'}],'## My request:\n正文'))
+  assert.equal(large.text,'正文')
+  assert.equal(large.annotations[0].note,'保留意见')
+  assert.equal(large.annotations[1].note,'保留后续意见')
+  assert.match(large.annotations[0].quote,/查看全文/)
 })
 
 test('auto queues a locked thread once with the same request ID, preserves order and supports undo',async t=>{

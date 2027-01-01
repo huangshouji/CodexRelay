@@ -42,6 +42,10 @@ function createStubDom() {
       getAttribute: k => attrs.get(k) ?? null,
       addEventListener() {},
       removeEventListener() {},
+      insertBefore(item, before) {
+        if (!before) children.push(item)
+        else children.splice(children.indexOf(before), 0, item)
+      },
       querySelector: () => null,
       querySelectorAll: name => findAll(node, item => item.tag === name),
       setSelectionRange(a, b) { node.selectionStart = a; node.selectionEnd = b },
@@ -109,7 +113,7 @@ function loadApp(setup) {
   }
   setup?.(context)
   const source = setup ? script.replace(/\nboot\(\)\s*$/,'\ncurrent = { id:"demo", ready:true, directReady:true, draftKey:"draft", path:"threads/demo" }') : script
-  runInNewContext(source + '\n;globalThis.__test = { richText, safeHref, showFilter, projectKey, buildGroups, formatTime, isPinned, questionCard, answerReceipt, cancelVoice, chat:text=>submitMessage(current,"send",{text,requestId:"one"}) }', context)
+  runInNewContext(source + '\n;globalThis.__test = { boot, message, richText, safeHref, showFilter, projectKey, buildGroups, formatTime, isPinned, questionCard, answerReceipt, cancelVoice, chat:text=>submitMessage(current,"send",{text,requestId:"one"}) }', context)
   return { ...context.__test, get }
 }
 
@@ -139,6 +143,60 @@ test('public/index.html complies with strict CSP and provides every DOM ID refer
   const referencedIds = [...new Set([...script.matchAll(/\$\('([^']+)'\)/g)].map(m => m[1]))]
   const missing = referencedIds.filter(id => !htmlIds.has(id))
   assert.deepEqual(missing, [], 'Missing IDs in index.html: ' + missing.join(', '))
+})
+
+async function homeBoot({standalone, saved, claim, pending, linked = false, blocked = false}) {
+  const requests=[]
+  const storage=new Map(saved ? [['relay.token',JSON.stringify(saved)]] : [])
+  const {boot,get}=loadApp(ctx=>{
+    ctx.navigator.userAgent='iPhone'
+    ctx.navigator.standalone=standalone
+    ctx.matchMedia=q=>({matches:q.includes('max-width')})
+    ctx.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)}
+    if(blocked) ctx.localStorage.setItem=()=>{throw new Error('Storage denied')}
+    if(pending) ctx.sessionStorage.getItem=()=>JSON.stringify({key:'pending',number:'123456',expires:Date.now()+20000})
+    ctx.fetch=async(url,request)=>{
+      requests.push({url,...request})
+      const data={
+        '/api/session':{authenticated:saved==='valid',host:'demo',homeLinked:linked},
+        '/api/home/prepare':{ready:true},
+        '/api/home/claim':{token:claim},
+        '/api/threads':{threads:[]},
+        '/api/pair/check':{status:'pending',expires:Date.now()+20000}
+      }[url]
+      return {ok:true,status:200,json:async()=>data}
+    }
+  })
+  await boot()
+  await new Promise(resolve=>setImmediate(resolve))
+  return {requests,storage,get}
+}
+
+test('Safari prepares a Home Screen cookie and only a fresh icon claims it',async()=>{
+  const safari=await homeBoot({standalone:false,saved:'valid'})
+  const preparation=safari.requests.find(r=>r.url==='/api/home/prepare')
+  assert.equal(preparation.credentials,'same-origin')
+  assert.equal(preparation.headers.Authorization,'Bearer valid')
+  assert.match(safari.get('home-help').textContent,/10 分钟/)
+  const icon=await homeBoot({standalone:true,claim:'linked'})
+  const claim=icon.requests.find(r=>r.url==='/api/home/claim')
+  assert.equal(claim.credentials,'same-origin')
+  assert.equal(claim.headers.Authorization,undefined)
+  assert.equal(claim.headers['X-Relay'],'1')
+  assert.equal(claim.method,'POST')
+  assert.equal(icon.storage.get('relay.token'),'"linked"')
+  assert.equal(icon.get('app').hidden,false)
+  const threads=icon.requests.find(r=>r.url==='/api/threads')
+  assert.equal(threads.credentials,'omit')
+  assert.equal(threads.headers.Authorization,'Bearer linked')
+  for(const input of [{standalone:false},{standalone:true,saved:'valid'},{standalone:true,saved:'expired'},
+    {standalone:true,pending:true},{standalone:true,blocked:true},{standalone:false,saved:'valid',linked:true}]){
+    const app=await homeBoot(input)
+    assert.ok(!app.requests.some(r=>r.url.startsWith('/api/home/')))
+  }
+  const oldIcon=await homeBoot({standalone:true})
+  assert.equal(oldIcon.get('pair').hidden,false)
+  assert.equal(oldIcon.storage.has('relay.token'),false)
 })
 
 test('home page refresh checks the page once, leaves list sync separate and recovers offline',async () => {
@@ -520,6 +578,28 @@ test('richText renders local Markdown images as image buttons and local files as
   assert.equal(findAll(tree, n => n.className === 'file-chip').length, 1)
   assert.equal(findAll(tree, n => n.className === 'media-missing').length, 1)
   assert.equal(findAll(tree, n => n.tag === 'a').length, 0)
+})
+
+test('annotation bubbles collapse long selections and copy all quotes, comments and extra text as plain text',async()=>{
+  let copied
+  const {message}=loadApp(ctx=>{ctx.navigator.clipboard.writeText=async text=>{copied=text}})
+  const quote='章节\t内容\n第一章\t简介\n第二章\t详情'
+  const note='<img src="x"> [文件](/tmp/example)'
+  const annotations=[{quote,note},{quote:'结尾',note:'最后处理'}]
+  const tree=message({role:'user',text:'另有补充',annotations})
+  assert.equal(findAll(tree,n=>n.className==='annotation').length,2)
+  const expanded=findAll(tree,n=>n.tag==='details')
+  assert.equal(expanded.length,1)
+  assert.equal(expanded[0].open,false)
+  assert.equal(textOf(findAll(tree,n=>n.tag==='blockquote')[0]),quote)
+  assert.equal(findAll(tree,n=>['img','a'].includes(n.tag)).length,0)
+  assert.equal(textOf(findAll(tree,n=>n.className==='annotation-request')[0]),'另有补充')
+  await findAll(tree,n=>n.className==='copy')[0].onclick()
+  assert.equal(copied,'原文：'+quote+'\n批注：'+note+'\n\n原文：结尾\n批注：最后处理\n\n另有补充')
+  const standalone=message({role:'user',text:'',annotations:annotations.slice(1)})
+  assert.equal(findAll(standalone,n=>n.tag==='details').length,0)
+  await findAll(standalone,n=>n.className==='copy')[0].onclick()
+  assert.equal(copied,'原文：结尾\n批注：最后处理')
 })
 
 test('answers survive an offline reload and submit once without a queue dialog',async()=>{

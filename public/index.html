@@ -63,7 +63,8 @@
             <button id="connect" class="primary" disabled>配对</button>
           </details>
         </div>
-        <p class="install-help hint"><svg class="icon"><use href="#share"/></svg> 若要添加到主屏幕，请先在 Safari 的分享菜单选择「添加到主屏幕」，再从主屏幕打开并配对。</p>
+        <p class="install-help hint"><svg class="icon"><use href="#share"/></svg> 只用主屏幕时，建议先在 Safari 选择「分享」→「添加到主屏幕」，再从图标打开并配对。</p>
+        <p class="standalone-help hint">已在 Safari 配对？旧图标不会自动同步。可在这里单独配对，或在 iOS 17.2 及以上版本中刷新已配对的 Safari 页面，按提示添加新图标。</p>
       </form>
     </section>
     <main id="app" hidden>
@@ -139,8 +140,8 @@
       <span id="conn-status">连接中…</span>
       <button type="button" id="reconnect-btn">重连</button>
     </div>
-    <p class="install-help"><svg class="icon"><use href="#share"/></svg> 在 Safari 的分享菜单中选择「添加到主屏幕」，从主屏幕打开后重新配对。</p>
-    <p id="logout-note">置顶和草稿只保存在此设备。解除配对后，此处的草稿和发送记录将被清除，电脑上的会话不受影响。</p>
+    <p class="install-help"><svg class="icon"><use href="#share"/></svg> <span id="home-help">请在 Safari 中选择「分享」→「添加到主屏幕」，再从图标打开。</span></p>
+    <p id="logout-note">置顶和草稿只保存在当前入口。解除配对会同时撤销共用此授权的入口，电脑上的会话不受影响。</p>
     <button id="logout">解除配对</button>
   </dialog>
   <dialog id="confirm-dialog" aria-labelledby="confirm-title">

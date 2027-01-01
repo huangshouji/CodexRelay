@@ -42,6 +42,12 @@ Use the private report link above for sensitive findings. Include affected versi
 - 私有运行目录位于 `~/Library/Application Support/CodexRelay/`，其中可能包含设备与账号信息、消息回执和授权摘要。发布时只用项目 Git 标签打包。不要分发已安装的副本。
 - 变更 Codex 登录账号前，先在 Mac 解除所有配对并清除手机端相关站点数据。Relay 的确认对象是设备与浏览器，切换 Codex 账号可能改变它们能看到的会话。
 
+## 主屏幕与浏览器共用配对
+
+- [iOS 17.2 起](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/)，新建网页 App 时可以复制浏览器 Cookie。已授权的 iPhone 浏览器可为同一部手机准备一张 10 分钟内有效的一次性票据。再次准备、服务重启、原授权过期或撤销都会使旧票据失效。
+- Cookie 仅包含随机票据，使用 `Secure`、`HttpOnly`、`SameSite=Strict`，路径限定为 `/api/home/claim`。兑换时会检查请求来源、Tailscale 身份、设备和原授权。Cookie 不能直接读取会话或发送任务。请只在受信任的电脑上使用，避免在同一主机名下运行不受信任的服务，[Cookie 在不同端口之间没有隔离](https://www.rfc-editor.org/rfc/rfc6265.html#section-8.5)。
+- 浏览器和一个主屏幕图标各自保管访问凭证，电脑在同一条授权下保存两份摘要。两端共用有效期，任一端解除配对会同时撤销两端访问。删除图标不会通知电脑。若管理页中有多条单独建立的授权，请逐条检查。
+
 ## 配对授权期限
 
 Windows 与 macOS 的新配对默认有效 30 天。只有电脑端管理页可编辑名称和有效期，手机端无法延长自己的授权。选择「永不过期」将取消这条配对的自动到期时间，仍须通过设备、账号和浏览器凭证校验。请只在本人长期控制的设备上启用。设备转交或遗失时请立即解除配对。重命名不会更改 Tailscale 的设备名和身份。
