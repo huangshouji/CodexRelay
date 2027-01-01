@@ -82,7 +82,7 @@ One linked icon and its browser share expiry and revocation. Removing the pairin
 
 | Action | What to expect |
 | --- | --- |
-| Find a thread | Search by title, opening message or path. Filter by project or pin frequent conversations. Use `$relay:phone` on the computer to hand off a specific thread. |
+| Find a thread | The latest visible message appears below the title. Search by title, latest preview, opening message or path. Filter by project or pin frequent conversations. Use `$relay:phone` on the computer to hand off a specific thread. |
 | Check unread threads | Blue dots and project counts reflect Codex read status when available. Tap **未读** to filter. Viewing the latest message in the foreground for half a second marks that revision as read in Codex. |
 | Mark all as read | Tap **全部已读** below the search box to update unread threads across all projects, including collapsed groups. A search or project filter triggers a confirmation because hidden results are included. New messages arriving during the operation stay unread. |
 | Send a message | An idle, released thread can resume immediately. **可直达** allows follow-ups during a phone-started task. If the desktop holds the thread, Relay queues eligible submissions automatically. **已排队** means waiting. Tap **撤回** before pickup to withdraw. |

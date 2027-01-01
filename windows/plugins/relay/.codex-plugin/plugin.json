@@ -1,6 +1,6 @@
 {
   "name": "relay",
-  "version": "1.13.0",
+  "version": "1.13.1",
   "description": "在这台 Windows 电脑上管理手机接力，用 iPhone 通过 Tailscale 继续 Codex 会话。",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

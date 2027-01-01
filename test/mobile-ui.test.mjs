@@ -117,10 +117,12 @@ function loadApp(setup) {
   runInNewContext(source + `
     globalThis.__test = { boot, message, richText, safeHref, showFilter, projectKey, buildGroups, formatTime,
       isPinned, questionCard, answerReceipt, cancelVoice, chat:text=>submitMessage(current,"send",{text,requestId:"one"}),
-      scheduleRead, showView(view,threads) {
+      scheduleRead, applyThread, applyList, showView(view,threads) {
         current = view
-        session = {threads,collapsed:new Set(),expandedProjects:new Set(),rows:new Map(),sections:new Map(),outbox:new Map()}
+        session = {threads,collapsed:new Set(),expandedProjects:new Set(),rows:new Map(),sections:new Map(),
+          pending:new Set(),outbox:new Map(threads.map(t=>[t.id,[]]))}
         renderList()
+        return session
       }
     }`, context)
   return { ...context.__test, get }
@@ -152,6 +154,87 @@ test('public/index.html complies with strict CSP and provides every DOM ID refer
   const referencedIds = [...new Set([...script.matchAll(/\$\('([^']+)'\)/g)].map(m => m[1]))]
   const missing = referencedIds.filter(id => !htmlIds.has(id))
   assert.deepEqual(missing, [], 'Missing IDs in index.html: ' + missing.join(', '))
+})
+
+test('pinned and ordinary rows show the latest text under the title and still match the opening prompt', () => {
+  const {get,showView} = loadApp(() => {})
+  const threads = [
+    {id:'a',title:'发布',preview:'发布完成 <b>OK</b>',opening:'核查版本',pinned:true,unread:true},
+    {id:'b',title:'检查',preview:'检查'},
+    {id:'c',title:'新会话',preview:'',opening:'旧内容'}
+  ]
+  showView(null,threads)
+  const rows = findAll(get('threads'),node=>node.className === 'row')
+  assert.deepEqual(rows.map(row=>row.children[0].children.find(n=>n.className === 'truncate').textContent),
+    ['发布','检查','新会话'])
+  assert.deepEqual(findAll(get('threads'),node=>node.className === 'preview truncate').map(textOf),
+    ['发布完成 <b>OK</b>','检查'])
+  assert.doesNotMatch(textOf(get('threads')),/核查版本|旧内容/)
+  get('unread-filter').onclick()
+  for (const [query,count] of [['核查版本',1],['完成',1],['检查',0]]) {
+    get('query').value = query
+    get('query').oninput()
+    assert.equal(get('count').textContent,count)
+  }
+})
+
+test('live detail updates the preview without a timestamp change and older or empty pages cannot erase it', () => {
+  const {get,showView,applyThread,applyList} = loadApp(() => {})
+  const row = {id:'a',title:'任务',preview:'开始',opening:'最初请求',updatedAt:2,status:'active'}
+  const view = {id:row.id,rows:new Map(),accepted:[],cancelling:new Set()}
+  const s = showView(view,[row])
+  const preview = () => findAll(s.rows.get('a').row,n=>n.className === 'preview truncate').map(textOf)
+  const detail = (thread, older = false) => applyThread(view,{
+    thread,queued:[],messages:[{id:older?'old':'last',role:'assistant',text:thread.preview}]
+  },older)
+  get('query').value = '已完成'
+  get('query').oninput()
+  assert.equal(get('count').textContent,0)
+  detail({...row,preview:'已完成'})
+  assert.equal(get('count').textContent,1)
+  assert.deepEqual(preview(),['已完成'])
+  get('query').value = ''
+  get('query').oninput()
+  detail({...row,preview:row.opening},true)
+  detail({...row,preview:'过期回复',updatedAt:1})
+  detail({...row,preview:'',status:'idle'})
+  assert.equal(s.threads[0].status,'idle')
+  assert.deepEqual(preview(),['已完成'])
+  applyList(s,{threads:[{...row,preview:''}]})
+  assert.deepEqual(preview(),[])
+})
+
+test('a live revision change protects the latest row from in-flight individual and bulk receipts',async () => {
+  let tick
+  const calls = []
+  const {get,showView,applyThread} = loadApp(ctx => {
+    ctx.setTimeout = (fn,ms) => { if (ms===500) tick = fn }
+    ctx.fetch = async (url,req) => {
+      if (url === '/api/threads') return {ok:true,status:200,json:async()=>({threads:rows})}
+      calls.push(JSON.parse(req.body))
+      return {ok:true,status:200,json:async()=>({unread:false,read:['demo'],skipped:0,failed:0})}
+    }
+  })
+  Object.assign(get('log'),{scrollHeight:500,clientHeight:500,scrollTop:0})
+  const row = {id:'demo',title:'任务',preview:'已完成',updatedAt:2,unread:true,readRevision:'r1'}
+  const rows = [row]
+  const view = {id:row.id,path:'threads/demo',rows:new Map(),accepted:[],cancelling:new Set()}
+  showView(view,rows)
+  const detail = revision => applyThread(view,{
+    thread:{...row,readRevision:revision},queued:[],messages:[{id:revision,role:'assistant',text:row.preview}]
+  })
+  detail('r1')
+  const individual = tick()
+  const bulk = get('read-all').onclick()
+  detail('r2')
+  await Promise.all([individual,bulk])
+  assert.deepEqual(calls,[{revision:'r1'},{threads:[{id:'demo',revision:'r1'}]}])
+  assert.equal(rows[0].readRevision,'r2')
+  assert.equal(rows[0].unread,true)
+  assert.equal(view.thread.unread,true)
+  await tick()
+  assert.equal(rows[0].unread,false)
+  assert.equal(rows[0].preview,'已完成')
 })
 
 test('unread filter and acknowledgement follow visible latest messages, excluding passive views and stale revisions',async () => {

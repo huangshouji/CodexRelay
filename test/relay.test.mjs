@@ -37,7 +37,7 @@ function fixture(t) {
       if (index>=0) items.splice(index,1)
       return {deleted:index>=0}
     }
-    if (method === 'thread/turns/list') return { data:rpc.turns ?? [], nextCursor:'older' }
+    if (method === 'thread/turns/list') return { data:structuredClone(rpc.turns ?? []), nextCursor:'older' }
     if (method === 'thread/items/list') return rpc.itemPage?.(args) ?? { data:rpc.recent?.slice() ?? [{item:entry('agentMessage','live','Working')}] }
     throw new Error('Unexpected call ' + method)
   }}
@@ -77,10 +77,16 @@ test('only current account and interactive threads, chronological page, no raw t
       entry('reasoning','c','private'),entry('commandExecution','d','private')]},
     {id:'a',status:'completed',items:[{type:'userMessage',id:'1',content:[{type:'text',text:'start'}]}]}
   ]
-  assert.equal((await threads.list()).threads.length,1)
+  const {threads:rows} = await threads.list()
+  assert.equal(rows.length,1)
+  assert.equal(rows[0].title,'Demo')
+  assert.equal(rows[0].opening,'hello')
+  assert.equal(rows[0].preview,'text')
   assert.equal(calls[0][1].currentAccountOnly,true)
   assert.equal(calls[0][1].archived,false)
   const page = await threads.detail(threadId)
+  assert.equal(page.thread.opening,'hello')
+  assert.equal(page.thread.preview,'text')
   assert.deepEqual(page.messages.map(m=>m.text),['start','text','［此内容不可显示］'])
   assert.equal(page.nextCursor,'older')
   assert.equal(page.thread.project,'app')
@@ -93,6 +99,101 @@ test('only current account and interactive threads, chronological page, no raw t
   const live = await threads.detail(threadId)
   assert.equal(live.thread.status,'active')
   assert.equal(live.messages.at(-1).text,'Working')
+  assert.equal(live.thread.preview,'Working')
+})
+
+test('completed previews are cached until updatedAt changes and survive older pages', async t => {
+  const {threads,rpc,calls} = fixture(t)
+  const row = {...thread,name:null,preview:'  首条\n 需求 ',status:{type:'idle'}}
+  const call = rpc.call
+  rpc.call = async (method,args) => {
+    if (method === 'thread/list') return {data:[{...row}]}
+    if (method === 'thread/turns/list' && args.cursor === 'older')
+      return {data:[{id:'past',status:'completed',items:[entry('agentMessage','old','更早的回复')]}]}
+    return call(method,args)
+  }
+  rpc.turns = [{id:'first',status:'completed',items:[entry('agentMessage','a',' 第一版\n 已完成 ')]}]
+  const listRow = async () => (await threads.list()).threads[0]
+  const reads = () => calls.filter(([method])=>method==='thread/turns/list')
+  const first = await listRow()
+  assert.equal(first.title,'首条 需求')
+  assert.equal(first.opening,'首条 需求')
+  assert.equal(first.preview,'第一版 已完成')
+  assert.ok(reads().some(([,args])=>args.itemsView==='summary'))
+  const count = reads().length
+  assert.equal((await listRow()).preview,first.preview)
+  assert.equal(reads().length,count)
+
+  row.updatedAt++
+  rpc.turns.unshift({id:'next',status:'interrupted',completedAt:2,items:[
+    {type:'userMessage',id:'u',content:[{type:'text',text:'请改第二版'}]}
+  ]})
+  rpc.recent = [{turnId:'next',item:entry('agentMessage','draft','中断前的临时输出')}]
+  assert.equal((await listRow()).preview,'请改第二版')
+  const page = await threads.detail(threadId)
+  assert.equal(page.thread.preview,'请改第二版')
+  const older = await threads.detail(threadId,page.nextCursor)
+  assert.equal(older.messages[0].text,'更早的回复')
+  assert.notEqual(older.thread.preview,'更早的回复')
+  assert.equal((await listRow()).preview,'请改第二版')
+})
+
+test('live previews include a mid-turn request omitted from the summary', async t => {
+  const {threads,rpc} = fixture(t)
+  const agent = {...entry('agentMessage','a','处理中'),startedAtMs:1}
+  const steer = {type:'userMessage',id:'u',startedAtMs:2,content:[
+    {type:'text',text:'再检查一遍'},{type:'image',url:'data:image/png;base64,YQ=='}
+  ]}
+  rpc.turns = [{id:'live',status:'inProgress',items:[agent]}]
+  rpc.recent = [entry('commandExecution','tool','private'),steer,agent].map(item=>({turnId:'live',item}))
+  const [row] = (await threads.list()).threads
+  assert.equal(row.status,'active')
+  assert.equal(row.preview,'再检查一遍')
+  assert.equal(threads.media.size,0)
+  assert.equal((await threads.detail(threadId)).thread.preview,row.preview)
+})
+
+test('moderation on either copy of a live message prevents a stale preview', async t => {
+  const draft = entry('agentMessage','draft','private')
+  const hidden = {...draft,moderation:{display:{mode:'hide'}}}
+  for (const [summary,live] of [[draft,hidden],[hidden,draft]]) {
+    const {threads,rpc} = fixture(t)
+    rpc.turns = [{id:'live',status:'inProgress',items:[
+      {type:'userMessage',id:'u',content:[{type:'text',text:'可见请求'}]},summary
+    ]}]
+    rpc.recent = [{turnId:'live',item:live}]
+    assert.equal((await threads.list()).threads[0].preview,'可见请求')
+    assert.equal((await threads.detail(threadId)).thread.preview,'可见请求')
+    rpc.turns = [{id:'live',status:'interrupted',completedAt:2,items:[
+      {type:'userMessage',id:'u',content:[{type:'text',text:'可见请求'}]},summary
+    ]}]
+    const detail = await threads.detail(threadId)
+    assert.equal(detail.thread.preview,'可见请求')
+    assert.doesNotMatch(JSON.stringify(detail.messages),/private/)
+  }
+})
+
+test('unavailable and moderated histories leave blank previews without affecting legacy rows', async t => {
+  const {threads,rpc} = fixture(t)
+  const offline = randomUUID(), legacy = randomUUID()
+  const call = rpc.call
+  rpc.call = async (method,args) => {
+    if (method === 'thread/list') return {data:[thread,{...thread,id:offline},{...thread,id:legacy,historyMode:'legacy'}]}
+    if (method === 'thread/turns/list') {
+      if (args.threadId === offline) throw new Error('private error')
+      const items = args.threadId === legacy ? [entry('agentMessage','a','旧版回复')] : [
+        {type:'userMessage',id:'u',content:[{type:'text',text:'private'}],moderation:{moderated:true}},
+        {...entry('agentMessage','a','private'),moderation:{display:{mode:'block'}}},
+        entry('reasoning','r','private')
+      ]
+      return {data:[{id:'done',status:'completed',items}]}
+    }
+    return call(method,args)
+  }
+  const {threads:rows} = await threads.list()
+  assert.deepEqual(rows.map(row=>[row.id,row.preview]),[[threadId,''],[offline,''],[legacy,'旧版回复']])
+  assert.doesNotMatch(JSON.stringify(rows),/private/)
+  assert.equal((await threads.detail(threadId)).thread.preview,'')
 })
 
 const ask = { type:'agentMessage', id:'call_123', delivery:'async', text:'question fallback',
@@ -212,6 +313,7 @@ test('desktop replies with trailing newlines show only the answer and close the 
   const page=await threads.detail(threadId)
   assert.deepEqual(page.messages[0].questions.map(q=>q.state),['answered','answered'])
   assert.equal(page.messages[1].text,'回答 0\n回答 1')
+  assert.equal(page.thread.preview,'回答 0 回答 1')
   assert.doesNotMatch(JSON.stringify(page),/send_user_message_question_reply|questionItemId/)
   await assert.rejects(threads.answer(threadId,{mode:'queue',messageId:'first/call_123',answers:['a','b'],requestId:randomUUID()}),{status:409})
   const hidden={...ask,moderation:{display:{mode:'hide'}}}
@@ -1153,7 +1255,7 @@ test('response annotations keep each selection paired with its note and strip de
   rpc.call=async method=>method==='thread/list'?{data:[{...thread,name:text.slice(0,90),preview:text}]}:{data:[]}
   const [summary]=(await threads.list()).threads
   assert.equal(summary.title,'［批注］')
-  assert.equal(summary.preview,'［2 条批注］已在批注中回答')
+  assert.equal(summary.opening,'［2 条批注］已在批注中回答')
 })
 
 test('annotated attachments, standalone notes and invalid data do not expose control payloads',t=>{
@@ -1242,12 +1344,13 @@ test('auto does not queue on writer failure, thread mismatch or unexpected histo
   assert.equal(items.length,0)
 })
 
+const heartbeat=(decision,message)=>'<heartbeat>\n <automation_id>id-demo</automation_id>\n <decision>'+decision+'</decision>\n <message>'+message+'</message>\n</heartbeat>'
+
 test('only visible heartbeat notifications appear in chat and previews, with Markdown intact',async t=>{
   const {threads,rpc}=fixture(t)
-  const envelope=(decision,message)=>'<heartbeat>\n <automation_id>id-demo</automation_id>\n <decision>'+decision+'</decision>\n <message>'+message+'</message>\n</heartbeat>'
-  const quiet=envelope('DONT_NOTIFY','[检查结果](/tmp/hidden.png)')
+  const quiet=heartbeat('DONT_NOTIFY','[检查结果](/tmp/hidden.png)')
   const text='🔔 已更新 **新版本**\n\n- 说明\n\n[更新日志](https://example.com/changes)'
-  const notice=envelope('NOTIFY',text)
+  const notice=heartbeat('NOTIFY',text)
   const example='示例\n\n~~~xml\n'+quiet+'\n~~~'
   const fromUser={type:'userMessage',id:'4',content:[{type:'text',text:quiet}]}
   rpc.turns=[{id:'turn',status:'completed',items:[
@@ -1261,7 +1364,25 @@ test('only visible heartbeat notifications appear in chat and previews, with Mar
   rpc.call=async(method,args)=>method==='thread/list'?{data:[{...thread,name:quiet,preview:notice}]}:call(method,args)
   const [summary]= (await threads.list()).threads
   assert.equal(summary.title,'🔔 已更新 **新版本** - 说明 [更新日志](https://example.com/changes)')
+  assert.equal(summary.opening,summary.title)
   assert.doesNotMatch(summary.preview,/automation_id|decision|heartbeat|hidden\.png/)
+})
+
+test('silent turns fall back to the last visible notification across pages',async t=>{
+  const {threads,rpc}=fixture(t)
+  const turns=[
+    {id:'quiet',status:'completed',items:[entry('agentMessage','a',heartbeat('DONT_NOTIFY','静默检查'))]},
+    {id:'notice',status:'completed',items:[entry('agentMessage','b',heartbeat('NOTIFY','检查已完成'))]}
+  ]
+  const call=rpc.call
+  rpc.call=async(method,args)=>{
+    if (method!=='thread/turns/list') return call(method,args)
+    const start=Number(args.cursor||0)
+    const data=turns.slice(start,start+args.limit)
+    return {data,nextCursor:start+data.length<turns.length?String(start+data.length):null}
+  }
+  assert.equal((await threads.list()).threads[0].preview,'检查已完成')
+  assert.equal((await threads.detail(threadId)).thread.preview,'检查已完成')
 })
 
 test('wrapped local destinations still resolve through the thread media registry',async t=>{

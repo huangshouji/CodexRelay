@@ -1294,7 +1294,7 @@ function buildGroups(threads, { pins = new Set(), unpinned = new Set(), query = 
       const key = projectKey(thread.cwd)
       if (filterKey && key !== filterKey) continue
     }
-    if (q && ![thread.title, thread.project, thread.preview, thread.cwd].join('\n').toLowerCase().includes(q)) continue
+    if (q && ![thread.title, thread.project, thread.preview, thread.opening, thread.cwd].join('\n').toLowerCase().includes(q)) continue
     total++
     if (isPinned(thread, pins, unpinned)) {
       pinned.push(thread)
@@ -1453,7 +1453,7 @@ function rowFor(thread, time, { showProject = false, pinned = false } = {}) {
     }
     top.append(el('span', 'truncate', title), el('time', '', time))
     row.append(top)
-    if (preview && !preview.startsWith(title)) row.append(el('span', 'preview truncate', preview))
+    if (preview) row.append(el('span', 'preview truncate', preview))
     if (showMeta) {
       const meta = el('span', 'meta')
       if (showProject) meta.append(icon('folder'), el('span', 'truncate', project))
@@ -1995,6 +1995,19 @@ function renderMessages(view, items, older) {
   if (voice && !voice.input.isConnected) cancelVoice()
 }
 
+function updateThreadRow(thread) {
+  const idx = session.threads.findIndex(t => t.id === thread.id)
+  const previous = session.threads[idx]
+  if (!previous || thread.updatedAt < previous.updatedAt) return
+  // A detail page can lack a visible message. Let the full list clear a
+  // preview, but never carry a read revision across transcript updates.
+  const next = { ...previous, ...thread, preview: thread.preview || previous.preview, readRevision: thread.readRevision }
+  if (Object.keys(next).some(key => previous[key] !== next[key])) {
+    session.threads[idx] = next
+    renderList()
+  }
+}
+
 function applyThread(v, data, older = false) {
   if (v !== current || !session) return
   const follow = !v.ready || atBottom()
@@ -2014,18 +2027,7 @@ function applyThread(v, data, older = false) {
     v.directReady = data.directReady
     v.thread = data.thread
     v.queued = data.queued
-    if (data.thread) {
-      const idx = session.threads.findIndex(t => t.id === data.thread.id)
-      if (idx >= 0) {
-        const prevMeta = session.threads[idx]
-        if (prevMeta.title !== data.thread.title || prevMeta.status !== data.thread.status ||
-            prevMeta.unread !== data.thread.unread ||
-            prevMeta.updatedAt !== data.thread.updatedAt) {
-          session.threads[idx] = { ...prevMeta, ...data.thread }
-          renderList()
-        }
-      }
-    }
+    if (data.thread) updateThreadRow(data.thread)
     const ids = new Set(v.queued.map(q => q.requestId))
     const local = session.outbox.get(v.id)
     if (local.some(item => ids.has(item.requestId))) persist(v.id, local.filter(item => !ids.has(item.requestId)))
